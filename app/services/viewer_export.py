@@ -17,13 +17,16 @@ from pathlib import Path
 import re
 import secrets
 from urllib.parse import urlsplit
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, BadZipFile
 
 from app.services import personal_scope
 from app.services.analyst_state_io import atomic_json, serialized_write
 
 ASSETS = Path(__file__).resolve().parents[1] / 'viewer_assets'
 MAX_FILE = 10 * 1024 * 1024
+MAX_WORKSPACE = 64 * 1024 * 1024
+MAX_UPLOAD = 128 * 1024 * 1024
+MAX_REQUEST = MAX_UPLOAD + 2 * 1024 * 1024
 MAX_ROWS = 20000
 PANELS = ('panel-1', 'panel-2', 'panel-3', 'panel-4')
 METRICS = ('overall_liking', 'taste', 'texture', 'appearance')
@@ -237,12 +240,48 @@ def normalize_workspace(raw):
 
 
 def parse_json(data):
-    if len(data) > MAX_FILE:
-        raise ValueError('Each uploaded file must be no larger than 10 MB.')
+    if len(data) > MAX_WORKSPACE:
+        raise ValueError('Research JSON must be no larger than 64 MB.')
     try:
         return json.loads(data.decode('utf-8-sig'), parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
     except (UnicodeError, ValueError, RecursionError):
         raise ValueError('The uploaded file is not valid UTF-8 JSON.') from None
+
+
+def parse_baseline(data, filename):
+    """Read original research ZIPs without extraction, or legacy embedded JSON."""
+    from app.viewer_assets.static_site import unpack_workspace, MAX_ATTACHMENT_BYTES
+    if len(data) > MAX_UPLOAD:
+        raise ValueError('Research ZIP uploads must be no larger than 128 MB.')
+    if not filename.lower().endswith('.zip'):
+        return unpack_workspace(parse_json(data))
+    try:
+        with ZipFile(BytesIO(data)) as archive:
+            names = archive.namelist()
+            if len(names) > 20000 or len(set(names)) != len(names):
+                raise ValueError('Research ZIP contains too many or duplicate files.')
+            from pathlib import PurePosixPath
+            for info in archive.infolist():
+                name = PurePosixPath(info.filename)
+                if (name.is_absolute() or '..' in name.parts or '\\' in info.filename or ':' in info.filename
+                        or (info.external_attr >> 16) & 0o170000 == 0o120000):
+                    raise ValueError('Research ZIP contains an unsafe file path.')
+                if name.name.casefold() in {'corporate-site.json', 'corporate-flavor.json'}:
+                    raise ValueError('Corporate settings and flavor files must stay corporate. Upload the original research ZIP.')
+            metadata = archive.getinfo('content/workspace.json')
+            if metadata.file_size > MAX_WORKSPACE:
+                raise ValueError('Research JSON exceeds the 64 MB limit.')
+            raw = parse_json(archive.read(metadata))
+
+            def read_file(name):
+                item = archive.getinfo('content/' + name)
+                if item.file_size > MAX_ATTACHMENT_BYTES:
+                    raise ValueError('A research attachment exceeds the 10 MB per-file limit.')
+                return archive.read(item)
+
+            return unpack_workspace(raw, read_file)
+    except (BadZipFile, KeyError, RuntimeError, UnicodeError, OSError):
+        raise ValueError('Use a complete, unmodified research ZIP with its JSON and companion files.') from None
 
 
 def parse_flavor(data, filename, varieties):
@@ -403,6 +442,41 @@ def counts(workspace):
             'asset_omissions': len(workspace.get('asset_omissions', [])), 'reports': len(workspace.get('reports', []))}
 
 
+def file_workspace(workspace):
+    """Portable metadata and content-addressed files; never embed binaries in JSON."""
+    result, files = deepcopy(workspace), {}
+
+    def save(body, extension):
+        if len(body) > MAX_FILE:
+            raise ValueError('An individual research attachment exceeds the 10 MB per-file limit.')
+        digest = sha256(body).hexdigest()
+        name = 'media/' + digest + '.' + extension
+        files['content/' + name] = body
+        return name, digest
+
+    for asset in result.get('assets', []):
+        body = base64.b64decode(asset.pop('data_url').split(',', 1)[1], validate=True)
+        asset['data_file'], _ = save(body, asset['path'].rsplit('.', 1)[1])
+    for report in result.get('reports', []):
+        report['html_file'], report['html_sha256'] = save(report.pop('html').encode('utf-8'), 'html')
+        for item in report.get('files', []):
+            item['data_file'], item['sha256'] = save(base64.b64decode(item.pop('base64'), validate=True), item['extension'])
+    result['file_storage'] = 'relative-files-v1'
+    return result, files
+
+
+def workspace_sizes(workspace):
+    metadata, files = file_workspace(workspace)
+    return {'workspace_bytes': len(json_bytes(workspace)), 'metadata_bytes': len(json_bytes(metadata)),
+            'attachment_bytes': sum(map(len, files.values())),
+            'directory_bytes': len(json_bytes(workspace['directory'])),
+            'activity_bytes': len(json_bytes(workspace.get('activity', []))),
+            'newsletter_bytes': len(json_bytes(workspace['issues'])),
+            'report_text_bytes': sum(len(r['html'].encode('utf-8')) for r in workspace.get('reports', [])),
+            'report_download_bytes': sum(len(base64.b64decode(f['base64'])) for r in workspace.get('reports', []) for f in r['files']),
+            'image_bytes': sum(len(base64.b64decode(a['data_url'].split(',', 1)[1])) for a in workspace.get('assets', []))}
+
+
 def standalone_html(workspace):
     """Compatibility entry point: index HTML for the generated multi-page site."""
     from app.viewer_assets.static_site import build_site
@@ -414,9 +488,10 @@ def build_release(workspace, *, created_at=None, issue=None, json_only=False):
     if workspace['scores']:
         raise ValueError('Research exports cannot contain corporate flavor records. Keep the supplement corporate.')
     created_at = created_at or now()
-    files = {'content/workspace.json': json_bytes(workspace),
+    portable, files = file_workspace(workspace)
+    files.update({'content/workspace.json': json_bytes(portable),
              'content/directory.json': json_bytes({'schema_version': 1, 'kind': 'directory', **workspace['directory']}),
-             'content/flavor.json': json_bytes({'schema_version': 1, 'kind': 'flavor', 'scores': workspace['scores']})}
+             'content/flavor.json': json_bytes({'schema_version': 1, 'kind': 'flavor', 'scores': workspace['scores']})})
     if issue:
         issue = normalize_issue(issue)
         files['content/digest.json'] = json_bytes({'schema_version': 1, 'kind': 'digest', 'issue': issue})
@@ -425,12 +500,10 @@ def build_release(workspace, *, created_at=None, issue=None, json_only=False):
         files.update({'site/' + name: body for name, body in build_site(workspace).items()})
     files['DATA-FORMATS.md'] = (ASSETS / 'DATA-FORMATS.md').read_bytes()
     files['content/activity.json'] = json_bytes({'schema_version': 1, 'kind': 'activity', 'items': workspace.get('activity', [])})
-    files['content/research.json'] = json_bytes({**workspace, 'kind': 'research'})
-    files['content/assets.json'] = json_bytes({'schema_version': 1, 'kind': 'assets', 'items': workspace.get('assets', []), 'omissions': workspace.get('asset_omissions', [])})
+    files['content/research.json'] = json_bytes({**portable, 'kind': 'research'})
+    files['content/assets.json'] = json_bytes({'schema_version': 1, 'kind': 'assets', 'items': portable.get('assets', []), 'omissions': workspace.get('asset_omissions', [])})
     files['changes.json'] = json_bytes(workspace.get('changes', {}))
     files['asset-omissions.json'] = json_bytes(workspace.get('asset_omissions', []))
-    for asset in workspace.get('assets', []):
-        files['site/' + asset['path']] = base64.b64decode(asset['data_url'].split(',', 1)[1])
     changes = workspace.get('changes', {})
     files['CHANGELOG.md'] = ('# Changes in this research snapshot\n\nComparison: ' + str(changes.get('basis', 'first_release')) +
         ' / ' + str(changes.get('baseline_id') or 'none') + '\n\n' + '\n'.join('- ' + r['change'] + ' | ' + r['container'] + ' | ' + r['title'].replace('\n', ' ') + (' | fields: ' + ', '.join(r['fields']) if r['fields'] else '') for r in changes.get('items', [])) +
@@ -438,6 +511,8 @@ def build_release(workspace, *, created_at=None, issue=None, json_only=False):
     files['START-HERE.md'] = b'''# HTML-only weekly site
 
 Publish the entire site/ folder, preserving filenames and assets. Open site/index.html. Every page uses inline CSS, no JavaScript and no API calls. Directory tier/berry/geography/alphabet/sort controls use native HTML and CSS. Text search uses the browser Find command.
+
+Keep the complete original research ZIP as your next platform baseline. JSON metadata references files in content/media/; do not move workspace.json away from its companion files. Older self-contained research JSON backups remain accepted. The platform's Research JSON download remains a self-contained backup when needed.
 
 Corporate tiers, projects and flavor stay in separate corporate-side inputs. Do not upload them to the research platform or replace them in a weekly update. Keep a rollback copy. To rebuild with corporate settings:
 
@@ -461,7 +536,7 @@ Use the bundled Python publisher to merge the incoming research snapshot with th
 
 Selected reports are included in this full snapshot; deselected reports disappear from the next release. Preserve the prior release for rollback. Test the real SharePoint route with JavaScript disabled, tier/berry/geography filters on company and variety lists, profile links, newsletter, Projects and Reports. Publish with the existing company process.
 '''
-    files['content/reports.json'] = json_bytes({'schema_version': 1, 'kind': 'reports', 'reports': workspace.get('reports', [])})
+    files['content/reports.json'] = json_bytes({'schema_version': 1, 'kind': 'reports', 'reports': portable.get('reports', [])})
     files['publisher/static_site.py'] = (ASSETS / 'static_site.py').read_bytes()
     files['publisher/driscolls-logo.png'] = (ASSETS / 'driscolls-logo.png').read_bytes()
     files['corporate-site.example.json'] = json_bytes({'schema_version': 1, 'kind': 'corporate_site', 'tiers': {}, 'projects': []})
@@ -484,18 +559,24 @@ A project may use html_file instead of an inline html value. It must identify a 
 
 Build into a new empty staging folder. Publish the complete new tree and retire files absent from the new manifest so deselected reports do not linger. Preserve the previous release separately for rollback under normal corporate access controls.
 '''
-    manifest = {'package_version': 3, 'viewer_version': '2.0.0', 'schema_version': 1,
+    manifest = {'package_version': 4, 'viewer_version': '2.1.0', 'schema_version': 1,
                 'release_id': release_id(workspace), 'created_at': created_at, 'counts': counts(workspace),
                 'edition_ids': [r['id'] for r in workspace['issues']], 'format': 'json' if json_only else 'site',
                 'delivery': 'html_inline_css_no_javascript', 'corporate_inputs': ['tiers', 'projects', 'flavor'], 'flavor_boundary': 'corporate_only', 'default_activity_days': 90,
                 'comparison': workspace.get('changes', {}),
+                'source_sizes': workspace_sizes(workspace),
                 'files': {name: sha256(body).hexdigest() for name, body in files.items()}}
     files['manifest.json'] = json_bytes(manifest)
+    if len(files) > 20000:
+        raise ValueError('This release exceeds the 20,000-file package limit. Choose a narrower directory scope.')
     output = BytesIO()
     with ZipFile(output, 'w', ZIP_DEFLATED) as archive:
         for name, body in files.items():
             archive.writestr(name, body)
-    return output.getvalue(), manifest
+    bundle = output.getvalue()
+    if len(bundle) > MAX_UPLOAD:
+        raise ValueError('This release exceeds the 128 MB ZIP transfer limit. Choose a narrower directory scope or fewer reports.')
+    return bundle, manifest
 
 
 def _folder(inbox_dir):
@@ -509,7 +590,7 @@ def _read(path):
     if not path.exists():
         return None
     try:
-        if path.stat().st_size > MAX_FILE * 3 + 100000:
+        if path.stat().st_size > MAX_WORKSPACE * 3 + 100000:
             raise ValueError('Stored export is too large.')
         value = json.loads(path.read_text(encoding='utf-8'))
         if not isinstance(value, dict):
@@ -583,10 +664,13 @@ def prepare(inbox_dir, workspace, settings, *, expected_revision, issue=None):
     workspace = normalize_workspace(workspace)
     if workspace['scores']:
         raise ValueError('Flavor data must stay in the corporate supplement, outside platform exports.')
-    if len(json_bytes(workspace)) > MAX_FILE:
-        raise ValueError('This workspace is larger than the viewer limit of 10 MB. Reduce the content scope before exporting.')
+    sizes = workspace_sizes(workspace)
+    if sizes['workspace_bytes'] > MAX_WORKSPACE:
+        raise ValueError(f'This complete research snapshot is {sizes["workspace_bytes"] / 1024**2:.1f} MB, above the 64 MB processing limit. '
+                         f'Report downloads: {sizes["report_download_bytes"] / 1024**2:.1f} MB; images/documents: {sizes["image_bytes"] / 1024**2:.1f} MB. '
+                         'Choose fewer reports or a narrower directory scope; your previous release has not been changed.')
     preview = {'token': secrets.token_urlsafe(32), 'created_at': now(), 'expected_revision': expected_revision,
-               'workspace': workspace, 'settings': settings, 'issue': normalize_issue(issue) if issue else None}
+               'workspace': workspace, 'settings': settings, 'issue': normalize_issue(issue) if issue else None, 'sizes': sizes}
     atomic_json(_folder(inbox_dir) / 'preview.json', preview)
     return preview
 

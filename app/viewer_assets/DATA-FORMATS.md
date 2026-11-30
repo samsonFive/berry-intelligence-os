@@ -1,3 +1,13 @@
+# Current package 4 / viewer 2.1 delivery
+
+The current viewer uses generated HTML with inline CSS and no browser JavaScript or storage. Legacy browser-import examples below are historical data references only.
+
+A research ZIP contains content/workspace.json, directory/activity/newsletter/report metadata and a content/media/ folder. The workspace has file_storage: relative-files-v1. Assets use data_file plus their existing SHA-256; reports use html_file/html_sha256 and downloads use data_file/sha256. Paths are relative to content/, must stay in media/, and never reference external files or URLs. Keep the full folder together when running the bundled offline publisher. HTML pages never fetch JSON or call APIs.
+
+Original research ZIPs and legacy self-contained research JSON are accepted as platform baselines. Standalone package-4 metadata JSON must be accompanied by its files, so upload the original ZIP. Corporate settings, project information and flavor records must not be uploaded. Research processing and legacy JSON budgets are 64 MB. ZIP transfers are bounded at 128 MB and 20,000 files, with a 130 MB request bound. Existing per-file asset/report restrictions remain. File checksums and confinement are verified before use. The preview shows category sizes; a failed import/export preserves the previous snapshot.
+
+---
+
 # Version 1 file contracts
 
 All packages use UTF-8 JSON, `schema_version: 1`, and a `kind`. See the complete working files in `samples/`. File import is local only. Dates use `YYYY-MM-DD`; IDs must be stable strings containing letters, numbers, periods, underscores, hyphens, or colons, starting with a letter or number. Unknown fields are not carried into the normalized workspace.
@@ -83,7 +93,7 @@ Use **Export workspace** to create a `kind: workspace` JSON file with directory,
 
 ## Failure and replacement behavior
 
-Validation happens before persistence. Unsupported versions, malformed JSON/CSV, broken flavor links, duplicate IDs, and out-of-range scores leave the existing workspace unchanged. Directory replacement is deliberate and documented; export a backup before replacing it. Files exceeding 10 MB are rejected. Storage quota failures preserve the previous workspace and display an error. If browser storage is unavailable from startup, a visible temporary-session warning appears.
+Validation happens before persistence. Unsupported versions, malformed JSON/CSV, broken flavor links, duplicate IDs, and out-of-range scores leave the existing workspace unchanged. Directory replacement is deliberate and documented; export a backup before replacing it. The historical browser importer used a 10 MB file limit; current platform limits are described above. Storage quota failures preserve the previous workspace and display an error. If browser storage is unavailable from startup, a visible temporary-session warning appears.
 
 ## Weekly public research extension (viewer 1.2 / package 2)
 

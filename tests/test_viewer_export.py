@@ -243,10 +243,13 @@ def test_dialog_all_digest_pages_and_end_to_end_download(platform):
     assert 'no-store' in downloaded.headers['cache-control']
 
 
-def test_research_baseline_retains_newsletter_archive_without_flavor(platform):
+@pytest.mark.parametrize('filename', ['legacy.json', 'research.zip'])
+def test_research_baseline_retains_newsletter_archive_without_flavor(platform, filename):
     (first, _), _ = platform
+    old = {**baseline(), 'scores': []}
+    content = service.build_release(old)[0] if filename.endswith('.zip') else service.json_bytes(old)
     response = first.post('/exports/viewer/preview', data=form(first, baseline_mode='upload'),
-                          files={'baseline': ('workspace.json', service.json_bytes({**baseline(), 'scores': []}), 'application/json')})
+                          files={'baseline': (filename, content, 'application/zip' if filename.endswith('.zip') else 'application/json')})
     token = get_token(response)
     assert first.post('/exports/viewer/download', data={'token': token}).status_code == 200
     next_form = form(first, issue_id='following-issue', story_ids=['ev-2'])
@@ -290,7 +293,8 @@ def test_auth_readonly_origin_and_request_size_boundaries(platform, monkeypatch)
     monkeypatch.setattr(main, 'AUTHORING_MODE', False)
     assert first.get('/exports/viewer').status_code == 403
     monkeypatch.setattr(main, 'AUTHORING_MODE', True)
-    assert first.post('/exports/viewer/preview', content=b'x' * (22 * 1024 * 1024 + 1)).status_code == 413
+    monkeypatch.setattr(service, 'MAX_REQUEST', 1024)
+    assert first.post('/exports/viewer/preview', content=b'x' * 1025).status_code == 413
 
 
 def test_failed_build_does_not_remember_unusable_release(platform, monkeypatch):

@@ -144,8 +144,8 @@ async def _form(request):
     total, chunks = 0, []
     async for chunk in request.stream():
         total += len(chunk)
-        if total > 22 * 1024 * 1024:
-            raise HTTPException(413, 'Export inputs exceed the 22 MB request limit.', headers=HEADERS)
+        if total > service.MAX_REQUEST:
+            raise HTTPException(413, 'Export inputs exceed the 130 MB request limit.', headers=HEADERS)
         chunks.append(chunk)
     sent = False
 
@@ -157,16 +157,16 @@ async def _form(request):
         return {'type': 'http.request', 'body': b''.join(chunks), 'more_body': False}
 
     bounded = Request(request.scope, receive)
-    return await bounded.form(max_files=2, max_fields=22000, max_part_size=service.MAX_FILE)
+    return await bounded.form(max_files=2, max_fields=22000, max_part_size=service.MAX_UPLOAD)
 
 
 async def _upload(form, key):
     value = form.get(key)
     if not isinstance(value, UploadFile) or not value.filename:
         return None
-    data = await value.read(service.MAX_FILE + 1)
-    if len(data) > service.MAX_FILE:
-        raise ValueError('Each uploaded file must be no larger than 10 MB.')
+    data = await value.read(service.MAX_UPLOAD + 1)
+    if len(data) > service.MAX_UPLOAD:
+        raise ValueError('Research ZIP uploads must be no larger than 128 MB.')
     return value.filename, data
 
 
@@ -193,8 +193,8 @@ def _prepare(main, candidates, records, filters, values, latest, baseline_upload
         baseline = latest['workspace']
     elif mode == 'upload':
         if not baseline_upload:
-            raise ValueError('Choose the viewer workspace JSON backup to preserve offsite records.')
-        raw = service.parse_json(baseline_upload[1])
+            raise ValueError('Choose the original research ZIP or a legacy research JSON backup to preserve offsite records.')
+        raw = service.parse_baseline(baseline_upload[1], baseline_upload[0])
         if not isinstance(raw, dict):
             raise ValueError('Upload a research workspace JSON object.')
         if raw.get('scores'):
