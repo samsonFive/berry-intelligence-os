@@ -1,6 +1,6 @@
 # HTML-only corporate viewer export
 
-Implemented in feature/export-to-viewer-20261123, based on the canonical platform. Source changes are not merged or deployed. Corporate SharePoint hosting is not configured.
+The publishing workspace was deployed through PRs #593 and #594. Package 4 separates metadata from attachments and removes the initial 10 MB workspace ceiling; release validation and deployment are recorded separately. Corporate SharePoint hosting is not configured.
 
 ## Delivery decision
 
@@ -34,7 +34,7 @@ Omit --flavor when absent. Use a new empty staging directory. Preserve corporate
 7. Validate the new folder, keep a rollback copy, publish the complete tree through the approved SharePoint process, and retire files absent from the new manifest. Do not overlay files indefinitely: that could leave deselected reports accessible. Confirm relative links, assets/downloads, inline CSS and native filtering on the actual corporate site.
 8. Only after verification, confirm the generated release as published in the platform. That becomes the next change baseline. This confirmation does not deploy anything.
 
-## Package version 3 / viewer 2.0
+## Package version 4 / viewer 2.1
 
 ```
 site/index.html               company directory with corporate tier filters
@@ -48,7 +48,8 @@ site/reports.html
 site/report-<stable-hash>.html selected reports only
 site/report-files/            selected report PDF/XLSX files
 site/assets/                  verified local raster/PDF bytes and brand logo
-content/workspace.json        complete research-only snapshot, scores empty
+content/workspace.json        research metadata with companion-file references, scores empty
+content/media/                checksum-verified report HTML, PDF/XLSX and raster/PDF assets
 content/directory.json
 content/activity.json
 content/assets.json
@@ -77,8 +78,8 @@ Change comparison uses the last confirmed published research snapshot, otherwise
 
 ## Limits, privacy and verification
 
-Current research workspace limit: 10 MB; upload request: 22 MB. Raster/PDF assets: 2 MB per file, 5 MB total. Selected report files: 10 MB each, still subject to the overall workspace limit. These are explicit portable limits, not a claim every recorded asset fits. Assets/report downloads use local files; only deliberate source links leave the viewer.
+Research processing budget: 64 MB for the normalized snapshot; research ZIP upload: 128 MB; legacy research JSON: 64 MB; multipart request: 130 MB. Attachments are stored as checksum-verified companion files instead of repeated base64 strings in each JSON export. The preview displays metadata, attachment, report and image sizes. Keep the complete original research ZIP for baseline upload; a package-4 workspace.json alone requires its companion files. The platform Research JSON download remains self-contained. Raster/PDF assets: 2 MB per file, 5 MB total. Selected report files: 10 MB each, still subject to the 64 MB processing budget. These are explicit portable limits, not a claim every recorded asset fits. Assets/report downloads use local files; only deliberate source links leave the viewer.
 
 All platform export controls require existing authentication, authoring mode, same-origin forms and account-scoped private/no-store snapshots. Personal subscriptions, reading activity, private annotations, raw article/transcript bodies, credentials and prompts do not enter the release. Selected report prose is intentionally shared by the operator; it is not treated as reviewed evidence. Protect all files through corporate hosting access controls.
 
-Tests cover report opt-in/removal and real downloads, stored prose and metadata exclusion, HTML sanitization, CSS/native-controls markup, corporate tier inheritance, corporate flavor isolation, orphan blocking, account isolation, stale previews, publication confirmation, archive/deletion behavior and package integrity. Browser checks exercised native berry/geography filtering and the project template. Final PR-head CI and actual SharePoint testing remain required before deployment.
+Tests cover report opt-in/removal and real downloads, stored prose and metadata exclusion, HTML sanitization, CSS/native-controls markup, corporate tier inheritance, corporate flavor isolation, orphan blocking, account isolation, stale previews, publication confirmation, archive/deletion behavior and package integrity. Browser checks exercised native berry/geography filtering and the project template. Required PR-head CI gates apply to each platform deployment. Actual SharePoint testing remains required before corporate publication.

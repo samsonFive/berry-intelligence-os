@@ -4,14 +4,95 @@ Corporate tiers, projects and flavor are local build inputs, never platform data
 """
 import argparse
 import base64
+from copy import deepcopy
 from datetime import date, timedelta
 from hashlib import sha256
 from html import escape
 from html.parser import HTMLParser
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 from urllib.parse import urlsplit
+
+MAX_WORKSPACE_BYTES = 64 * 1024 * 1024
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+MAX_ATTACHED_TOTAL = 64 * 1024 * 1024
+
+
+def attachment_name(value):
+    if not isinstance(value, str) or not value or '\\' in value or ':' in value:
+        raise ValueError('Invalid research attachment path.')
+    path = PurePosixPath(value)
+    if path.is_absolute() or '..' in path.parts or path.as_posix() != value or not value.startswith('media/'):
+        raise ValueError('Research attachments must stay inside the media folder.')
+    if not re.fullmatch(r'media/[a-f0-9]{64}\.(png|jpg|gif|webp|pdf|xlsx|html)', value):
+        raise ValueError('Research attachment paths must be content-addressed files in the media folder.')
+    return value
+
+
+def unpack_workspace(raw, read_file=None):
+    """Hydrate portable file references; legacy embedded JSON remains supported."""
+    if not isinstance(raw, dict):
+        raise ValueError('Use a research workspace JSON object.')
+    if raw.get('scores'):
+        raise ValueError('Flavor data stays corporate. Use the original research package without scores.')
+    if 'file_storage' not in raw:
+        return raw
+    if raw['file_storage'] != 'relative-files-v1':
+        raise ValueError('Unsupported research attachment format.')
+    if read_file is None:
+        raise ValueError('This JSON has companion files. Upload the complete original research ZIP instead.')
+    for key in ('assets', 'reports'):
+        if not isinstance(raw.get(key, []), list) or len(raw.get(key, [])) > 20000:
+            raise ValueError('Research attachment metadata has too many or invalid records.')
+    result = deepcopy(raw)
+    total, cache = 0, {}
+
+    def content(ref, digest):
+        nonlocal total
+        name = attachment_name(ref)
+        if name not in cache:
+            body = read_file(name)
+            if not isinstance(body, bytes) or len(body) > MAX_ATTACHMENT_BYTES:
+                raise ValueError('A research attachment exceeds the 10 MB per-file limit.')
+            cache[name] = body
+        body = cache[name]
+        # Charge every hydrated reference, even when the ZIP stores a shared file once.
+        total += len(body)
+        if total > MAX_ATTACHED_TOTAL:
+            raise ValueError('Research attachment expansion exceeds the 64 MB total limit.')
+        if not isinstance(digest, str) or sha256(body).hexdigest() != digest:
+            raise ValueError('A research attachment is missing or does not match its checksum.')
+        return body
+
+    try:
+        for asset in result.get('assets', []):
+            body = content(asset.pop('data_file'), asset['sha256'])
+            asset['data_url'] = 'data:' + asset['mime'] + ';base64,' + base64.b64encode(body).decode()
+        for report in result.get('reports', []):
+            report['html'] = content(report.pop('html_file'), report.pop('html_sha256')).decode('utf-8')
+            for item in report.get('files', []):
+                item['base64'] = base64.b64encode(content(item.pop('data_file'), item.pop('sha256'))).decode()
+    except (KeyError, TypeError, UnicodeError):
+        raise ValueError('Research attachment metadata is incomplete or invalid.') from None
+    result.pop('file_storage')
+    return result
+
+
+def load_workspace(filename):
+    """Offline only: read bounded companion files confined to this input folder."""
+    source = Path(filename).resolve()
+    if source.stat().st_size > MAX_WORKSPACE_BYTES:
+        raise ValueError('Research JSON exceeds the 64 MB limit.')
+    base = source.parent
+
+    def read_file(name):
+        target = (base / attachment_name(name)).resolve()
+        if not target.is_relative_to(base) or not target.is_file() or target.stat().st_size > MAX_ATTACHMENT_BYTES:
+            raise ValueError('Research attachment is missing, oversized or outside the input folder.')
+        return target.read_bytes()
+
+    return unpack_workspace(json.loads(source.read_text(encoding='utf-8-sig')), read_file)
 
 
 def e(value):
@@ -286,7 +367,7 @@ def main():
     parser.add_argument('--output', required=True)
     args = parser.parse_args()
     load = lambda name: json.loads(Path(name).read_text(encoding='utf-8-sig')) if name else None
-    workspace = load(args.workspace)
+    workspace = load_workspace(args.workspace)
     if workspace.get('scores'):
         raise ValueError('Use a research-only workspace. Supply corporate scores through --flavor.')
     corporate = load(args.corporate)

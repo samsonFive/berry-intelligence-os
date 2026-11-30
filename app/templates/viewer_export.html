@@ -9,6 +9,7 @@
   {% if export_error %}<p class="vx-error" role="alert">{{ export_error }}</p>{% endif %}
   {% if preview %}
   <section class="vx-preview" aria-labelledby="vx-preview-title"><h3 id="vx-preview-title">Your release is ready to download</h3><p>{{ preview_counts.companies }} {{ 'company' if preview_counts.companies == 1 else 'companies' }} · {{ preview_counts.varieties }} {{ 'variety' if preview_counts.varieties == 1 else 'varieties' }} · {{ preview_counts.editions }} newsletter {{ 'edition' if preview_counts.editions == 1 else 'editions' }} · {{ preview_counts.activity }} activity records · {{ preview_counts.assets }} packaged assets · {{ preview_counts.reports }} selected reports</p>
+    {% if preview.sizes %}<p class="vx-hint">Research metadata: {{ '%.1f'|format(preview.sizes.metadata_bytes / 1048576) }} MB · Separate attachments: {{ '%.1f'|format(preview.sizes.attachment_bytes / 1048576) }} MB. Report downloads: {{ '%.1f'|format(preview.sizes.report_download_bytes / 1048576) }} MB · Images/documents: {{ '%.1f'|format(preview.sizes.image_bytes / 1048576) }} MB. These are combined into one ZIP; attachments are not embedded in the JSON.</p>{% endif %}
     <p>Changes: {{ preview.workspace.changes.counts.added }} added · {{ preview.workspace.changes.counts.updated }} updated · {{ preview.workspace.changes.counts.no_longer_exported }} no longer exported · {{ preview.workspace.changes.counts.outside_scope }} outside scope. Compared with {{ preview.workspace.changes.basis }} / {{ preview.workspace.changes.baseline_id or 'first release' }}.</p>
     <details><summary>Review {{ preview_counts.asset_omissions }} unavailable or excluded assets</summary>{% for asset in preview.workspace.asset_omissions %}<p>{{ asset.title }}: {{ asset.reason }}</p>{% else %}<p>None reported.</p>{% endfor %}</details>
     <p>Corporate tiers, projects and flavor data stay on the corporate side and are absent from this research package.</p>
@@ -26,11 +27,11 @@
     <fieldset><legend>1. Keep the research archive</legend>
       <label>Starting workspace<select name="baseline_mode" id="vx-baseline-mode">
         {% if latest %}<option value="previous" {% if values.baseline_mode == 'previous' %}selected{% endif %}>Use previous export from my account</option>{% endif %}
-        <option value="upload" {% if values.baseline_mode == 'upload' %}selected{% endif %}>Upload a research-only workspace backup</option>
+        <option value="upload" {% if values.baseline_mode == 'upload' %}selected{% endif %}>Upload an original research ZIP or legacy JSON backup</option>
         {% if not latest %}<option value="first" {% if values.baseline_mode == 'first' %}selected{% endif %}>New site — no offsite history to preserve</option>{% endif %}
       </select></label>
       {% if latest %}<p class="vx-hint">Last generated export: {{ latest.created_at }} · release {{ latest.release_id }}. It is not proof of what is currently hosted.</p>{% endif %}
-      <label data-baseline-upload>Research workspace JSON (no flavor records)<input type="file" name="baseline" accept=".json,application/json"></label>
+      <label data-baseline-upload>Original research ZIP or legacy research JSON (no corporate files)<input type="file" name="baseline" accept=".zip,.json,application/zip,application/json"></label>
       <p class="vx-hint">Previous newsletter editions are retained. Corporate flavor data is administered separately: do not upload it or a workspace containing scores. This export cannot modify that corporate supplement.</p>
     </fieldset>
     <fieldset><legend>2. Directory scope</legend>
