@@ -90,6 +90,7 @@ def render(job):
         "source": ParagraphStyle("CompanySource", fontName="CompanyBody", fontSize=8, leading=11.5, spaceAfter=9, splitLongWords=True),
         "number": ParagraphStyle("CompanyNumber", fontName="CompanyDisplay", fontSize=14, leading=18, textColor=berry),
         "card": ParagraphStyle("CompanyCard", fontName="CompanyBody", fontSize=9.8, leading=14, spaceAfter=5, textColor=ink),
+        "card_point": ParagraphStyle("CompanyCardPoint", fontName="CompanyBody", fontSize=9.8, leading=14, spaceAfter=4, textColor=ink, leftIndent=10, bulletIndent=0, bulletFontSize=7.5),
         "card_note": ParagraphStyle("CompanyCardNote", fontName="CompanyItalic", fontSize=8.4, leading=11.5, spaceBefore=5, spaceAfter=0, textColor=colors.HexColor("#6B6367")),
     }
     p = lambda text, style="body": Paragraph(_text(text), styles[style])
@@ -108,19 +109,29 @@ def render(job):
         if row.get("qualification"):
             suffix = '<p class="qualification">' + escape(row["qualification"]) + '</p>'
         return content + (suffix if tag == "li" else '') + '</' + tag + '>' + (suffix if tag != "li" else '')
-    def card_markup(row):
-        label, separator, rest = row["text"].partition(": ")
-        text = ('<b>' + _text(label) + ':</b><br/>' + _text(rest)) if separator and len(label) <= 70 else _text(row["text"])
-        return text + " " + refs(row["source_urls"])
+    def card_parts(row):
+        label, separator, rest = row["text"].strip().partition(": ")
+        titled = bool(separator and len(label) <= 70)
+        body = rest if titled else row["text"]
+        pieces = body.split("\n") if "\n" in body else body.split("; ")
+        return label if titled else "", [part.strip().removeprefix("• ") for part in pieces if part.strip()]
+    def card_blocks(row):
+        label, points = card_parts(row)
+        blocks = [Paragraph('<b>' + _text(label) + ':</b>', styles["card"])] if label else []
+        if len(points) > 1:
+            blocks.extend(Paragraph(_text(point), styles["card_point"], bulletText="•") for point in points)
+            blocks.append(Paragraph(refs(row["source_urls"]), styles["meta"]))
+        else:
+            blocks.append(Paragraph(_text(points[0]) + " " + refs(row["source_urls"]), styles["card"]))
+        if row.get("qualification"):
+            blocks.append(p(row["qualification"], "card_note"))
+        return blocks
     def card_grid(rows):
         data = []
         for index in range(0, len(rows), 2):
             cells = []
             for row in rows[index:index+2]:
-                blocks = [Paragraph(card_markup(row), styles["card"])]
-                if row.get("qualification"):
-                    blocks.append(p(row["qualification"], "card_note"))
-                cells.append(blocks)
+                cells.append(card_blocks(row))
             data.append([cells[0], "", cells[1] if len(cells) > 1 else ""])
         table = Table(data, colWidths=[(doc.width-12)/2, 12, (doc.width-12)/2], hAlign="LEFT", spaceAfter=12)
         commands = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 9)]
@@ -131,9 +142,13 @@ def render(job):
         table.setStyle(TableStyle(commands))
         return table
     def html_card(row):
-        label, separator, rest = row["text"].partition(": ")
-        text = ('<strong>' + escape(label) + ':</strong> <p>' + escape(rest) + ' ' + refs(row["source_urls"], False) + '</p>') if separator and len(label) <= 70 else html_finding(row)
-        if separator and len(label) <= 70 and row.get("qualification"):
+        label, points = card_parts(row)
+        text = '<strong>' + escape(label) + ':</strong> ' if label else ''
+        if len(points) > 1:
+            text += '<ul class="card-points">' + ''.join('<li>' + escape(point) + '</li>' for point in points) + '</ul><p class="card-refs">' + refs(row["source_urls"], False) + '</p>'
+        else:
+            text += '<p>' + escape(points[0]) + ' ' + refs(row["source_urls"], False) + '</p>'
+        if row.get("qualification"):
             text += '<p class="qualification">' + escape(row["qualification"]) + '</p>'
         return '<article class="finding-card">' + text + '</article>'
     def heading(label, key):
@@ -175,7 +190,7 @@ def render(job):
         canvas.restoreState()
     doc.addPageTemplates(PageTemplate(id="company", frames=[Frame(43, 45, doc.width, doc.height, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)], onPage=page_chrome))
     story = [p("COMPANY BRIEF / " + stamp, "meta"), p(name, "title"), p(status, "meta"), heading("Executive summary", "executive-summary")]
-    compact_summary = len(summary) > 2 and all(len(row["text"]) <= 500 for row in summary[1:])
+    compact_summary = len(summary) > 2 and all(len(row["text"]) <= 500 and len(row.get("qualification") or "") <= 260 for row in summary[1:])
     for index, row in enumerate(summary):
         if index == 0:
             story.append(finding(row, "lead"))
@@ -293,6 +308,7 @@ def render(job):
     '''
     css += '.meta{font-style:italic;color:#777075}.findings{padding-left:24px;margin:10px 0 16px}.findings li{padding-left:5px}.findings li::marker{color:var(--teal)}.qualification{font-size:13px;font-style:italic;line-height:1.5;color:#6b6367;background:#f8f4ef;margin:5px 4px 16px 24px;padding:8px 12px;box-shadow:1px 2px 4px #ded8d333}.timeline{position:relative}.timeline:before{content:"";position:absolute;left:105px;top:0;bottom:23px;width:2px;background:var(--teal)}.timeline .event{border:0;background:#fff7ed;padding:12px 17px;box-shadow:2px 3px 5px #ded8d355}.timeline .event:before{left:-14px;top:18px}.timeline .planned .event{border:1px dashed var(--berry)}.timeline small{font-style:italic}.timeline .qualification{margin:8px 0 0}@media(max-width:760px){.timeline:before{left:74px}.timeline .event{padding:10px 12px}.timeline .event:before{left:-14px}}'
     css += '.finding-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0 22px}.finding-card{background:#fff7ed;border-top:2px solid var(--teal);padding:14px 16px;box-shadow:1px 2px 4px #ded8d333}.finding-card strong{font-family:ReportDisplay;font-size:15px}.finding-card p{margin:7px 0;font-size:15px}.finding-card .qualification{font-size:12px;margin:8px 0 0;padding:0;background:none;box-shadow:none}@media(max-width:600px){.finding-grid{grid-template-columns:1fr}}'
+    css += '.card-points{padding-left:17px;margin:9px 0}.card-points li{margin:5px 0}.card-points li::marker{color:var(--teal)}.finding-card .card-refs{font-size:11px;margin-top:7px}'
     summary_html = (html_finding(summary[0]) + ('<div class="finding-grid">' + ''.join(html_card(row) for row in summary[1:]) + '</div>' if compact_summary else '<ol>' + ''.join(html_finding(row, "li") for row in summary[1:]) + '</ol>')) if summary else ""
     timeline_html = ''.join('<li class="' + row["kind"] + '"><time>' + escape(row["date_label"]) + '</time><div class="event"><h3>' + escape(row["title"]) + '</h3><small>' + kind_labels[row["kind"]] + '</small>' + html_finding(row) + '</div></li>' for row in timeline)
     html = ('<!doctype html><html lang="en-US"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escape(title) + '</title><style>' + css + '</style><body><header><p class="section-number">COMPANY BRIEF / ' + escape(stamp) + '</p><h1>' + escape(name) + '</h1><p class="meta">' + escape(status) + '</p></header><div class="report"><nav aria-label="Contents"><details open><summary>Contents</summary>' + ''.join('<a href="#' + key + '">' + escape(label) + '</a>' for key, label in navigation) + '</details></nav><main><section id="executive-summary"><span class="section-number">START HERE</span><h2>Executive summary</h2>' + summary_html + '</section><section id="visual-timeline"><h2>Visual timeline</h2><ol class="timeline">' + timeline_html + '</ol></section>' + ''.join(html_details) + '<section id="source-references"><h2>Source references</h2><ol>' + ''.join(source_html) + '</ol></section><footer><a href="#executive-summary">Back to executive summary</a></footer></main></div></body></html>')

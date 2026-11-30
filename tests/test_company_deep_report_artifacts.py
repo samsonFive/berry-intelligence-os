@@ -65,11 +65,12 @@ def test_rendered_html_and_pdf_contain_the_same_accepted_findings_and_source_lin
     reader = PdfReader(BytesIO(result["pdf"]))
     pdf_text = re.sub(r"\s+", " ", " ".join(p.extract_text() for p in reader.pages))
     from lxml import html
-    visible_html = re.sub(r"\s+", " ", html.fromstring(document).text_content())
+    visible_html = " ".join(html.fromstring(document).itertext())
+    words = lambda value: re.sub(r"\W+", " ", value).strip()
     assert job == original and result["page_count"] == len(reader.pages) >= 2
     for text in accepted:
-        assert text in visible_html
-        assert text in pdf_text
+        assert words(text) in words(visible_html)
+        assert words(text) in words(pdf_text)
     assert "UNSUPPORTED_SENTINEL" not in document + pdf_text
     assert '<script>' not in document and '<img src=x' not in document
     assert '&lt;script&gt;' in document and '&lt;img' in document
