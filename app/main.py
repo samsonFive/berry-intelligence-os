@@ -8763,7 +8763,7 @@ def finished_report_document(report_id: str) -> FileResponse:
             "Cache-Control": "private, no-cache",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": (
-                "default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
+                "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; "
                 "base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
             ),
         },

@@ -34,6 +34,12 @@ def result(key="run-1", status="completed", text=None, citations=None):
             "citations": [{"url": SOURCE, "title": "Registry", "reference_ids": ["web:1"]}] if citations is None else citations}
 
 
+def synthesis_result(key="run-5", **kwargs):
+    return result(key, text=json.dumps({"executive_summary": [{"text": "The registry records the company interest.", "source_urls": [SOURCE]}],
+        "timeline": [{"date_label": "2025", "sort_date": "2025", "title": "Recorded interest", "text": "The registry records an interest in2025.",
+                      "source_urls": [SOURCE], "kind": "observed"}]}), citations=[], **kwargs)
+
+
 class Client:
     def __init__(self):
         self.starts, self.checks, self.cancels, self.configurations = [], [], [], []
@@ -48,36 +54,39 @@ class Client:
 
     def check(self, key):
         self.checks.append(key)
-        return result(key)
+        return synthesis_result(key) if key == "run-5" else result(key)
 
     def cancel(self, key):
         self.cancels.append(key)
         return result(key, "cancelled")
 
 
-def test_four_sequential_tracks_public_only_high_effort_and_read_only_getters(tmp_path):
+def test_four_research_tracks_then_source_bound_synthesis_and_read_only_getters(tmp_path):
     client = Client()
     job = reserve(tmp_path)
-    assert len(job["tracks"]) == 4
+    assert len(job["tracks"]) == 5
     assert job["config"]["effort"] == "high" and CONFIG["effort"] == "medium"
     job = service.submit(tmp_path, job["id"], client.factory)
-    for count in range(1, 5):
+    for count in range(1, 6):
         assert len(client.starts) == count
         assert sum(t["status"] == "running" for t in job["tracks"]) == 1
         job = service.check(tmp_path, job["id"], client.factory, revision=job["revision"])
     assert job["status"] == "ready"
-    assert [t["provider_id"] for t in job["tracks"]] == ["run-1", "run-2", "run-3", "run-4"]
-    assert len(set(client.starts)) == 4
+    assert [t["provider_id"] for t in job["tracks"]] == ["run-1", "run-2", "run-3", "run-4", "run-5"]
+    assert len(set(client.starts)) == 5
     assert all("PRIVATE" not in p for p in client.starts)
-    assert all(c["effort"] == "high" and c["max_steps"] == 15 and c["max_output_tokens"] == 6000 for c in client.configurations)
+    assert all(c["effort"] == "high" and c["max_steps"] == 15 and c["max_output_tokens"] == 6000 for c in client.configurations[:8])
+    assert all(c["effort"] == "medium" and c["max_steps"] == 3 and c["max_output_tokens"] == 6000 for c in client.configurations[8:])
     saved = (tmp_path / service.FILENAME).read_bytes()
     report = service.jobs_for_company(tmp_path, "company-one")[0]
     assert len(report["report_sections"]) == 4 and len(report["citations"]) == 1
+    assert report["executive_summary"] and report["timeline"] and report["total_tracks"] == 5
+    assert "ONLY the prior public findings" in client.starts[-1] and SOURCE in client.starts[-1]
     report["company"]["name"] = "MUTATION"
     service.view(job)["tracks"].clear()
     service.check(tmp_path, job["id"], client.factory)
     assert (tmp_path / service.FILENAME).read_bytes() == saved
-    assert len(client.starts) == len(client.checks) == 4
+    assert len(client.starts) == len(client.checks) == 5
 
 
 def test_idempotency_and_concurrent_submission_and_global_limit(tmp_path):
@@ -122,15 +131,17 @@ def test_actual_provider_adapter_only_uses_native_search_citations(tmp_path):
     report = result()["text"]
     def transport(url, **kwargs):
         sent.append(kwargs["json"])
+        content = synthesis_result()["text"] if len(sent) == 5 else report
         return httpx.Response(200, json={"id": f"native-run-{len(sent)}", "status": "completed", "output": [
             {"type": "web_search", "results": [{"id": 1, "url": SOURCE, "title": "Registry"}]},
-            {"type": "message", "content": [{"type": "output_text", "text": report}]}]})
+            {"type": "message", "content": [{"type": "output_text", "text": content}]}]})
     job = reserve(tmp_path)
     updated = service.submit(tmp_path, job["id"], lambda config: DeepResearchClient("fixture-key", post=transport, configuration=config))
     assert sent[0]["effort"] == "high" and "fixture-key" not in json.dumps(sent)
     assert updated["tracks"][0]["citations"][0]["url"] == SOURCE
     assert updated["tracks"][0]["sections"]
-    assert updated["status"] == "ready" and len(sent) == 4
+    assert updated["status"] == "ready" and len(sent) == 5
+    assert sent[-1]["effort"] == "medium" and sent[-1]["max_steps"] == 3
 
 
 def test_public_validated_prior_track_leads_flow_to_next_track_without_private_overlay(tmp_path):
@@ -226,10 +237,109 @@ def test_partial_invalid_result_and_failed_track_keep_completed_work(tmp_path):
     job = service.check(tmp_path, job["id"], client.factory)
     assert job["tracks"][0]["status"] == "partial" and job["tracks"][0]["sections"]
     client.check = lambda key: result(key, "failed")
-    for _ in range(3):
+    for _ in range(4):
         job = service.check(tmp_path, job["id"], client.factory)
     assert job["status"] == "partial" and len(service.view(job)["report_sections"]) == 1
-    assert len(client.starts) == 4
+    assert len(client.starts) == 5
+
+
+def test_referenced_native_citations_survive_cap_without_generated_provenance():
+    native = [{"url": f"https://registry.example/{i}", "reference_ids": []} for i in range(235)]
+    chosen = native[-1]["url"]
+    text = json.dumps({"sections": [{"heading": "Later search finding", "paragraphs": [
+        {"text": "A valid later search result.", "source_urls": [chosen]}]}]})
+    kept = service._citations(native, text)
+    assert len(kept) == 150 and kept[0]["url"] == chosen
+    assert service.parse_report(text, kept)[1] == []
+    forged = json.dumps({"sections": [{"heading": "Invalid", "paragraphs": [
+        {"text": "Invented.", "source_urls": ["https://invented.example/"]}]}]})
+    assert service.parse_report(forged, service._citations(native, forged))[0] == []
+
+
+def test_synthesis_uses_only_prior_native_sources_even_without_new_native_citations(tmp_path):
+    job = reserve(tmp_path)
+    for track in job["tracks"][:4]:
+        track.update(status="ready", sections=json.loads(result()["text"])["sections"], citations=result()["citations"])
+    unused_native = "https://search.example/unread"
+    job["tracks"][0]["citations"].append({"url": unused_native, "title": "Unused search hit", "reference_ids": []})
+    state = service.load(tmp_path); state["jobs"][job["id"]] = job; service._save(tmp_path, state)
+    claimed, track = service.claim(tmp_path, job["id"])
+    malicious = json.loads(synthesis_result()["text"])
+    malicious["executive_summary"].append({"text": "A new unsupported source.", "source_urls": ["https://new.example/"]})
+    malicious["executive_summary"].append({"text": "An unread search result is not a retained finding.", "source_urls": [unused_native]})
+    response = result("final", text=json.dumps(malicious), citations=[{"url": "https://new.example/", "reference_ids": []}])
+    final = service._apply(tmp_path, job["id"], "synthesis", response, revision=claimed["revision"], nonce=track["submission_nonce"])
+    assert final["status"] == "partial"
+    assert len(final["tracks"][-1]["executive_summary"]) == 1
+    assert [c["url"] for c in final["tracks"][-1]["citations"]] == [SOURCE]
+    assert service.view(final)["timeline"]
+
+
+@pytest.mark.parametrize("label,sort,valid", [
+    ("Autumn2014", "2014", True), ("November2025", "2025-11", True),
+    ("13 November2025", "2025-11-13", True), ("2025-11-13", "2025-11-13", True),
+    ("2025", "2025-01-01", False), ("November2025", "2025", False),
+    ("13 November2025", "2025-11", False), ("29 February2025", "2025-02-29", False),
+    ("December2025", "2025-11", False),
+])
+def test_timeline_preserves_date_precision(label, sort, valid):
+    # Labels may contain natural-language seasons but cannot imply unsupported days.
+    label = label.replace("2014", " 2014").replace("2025", " 2025") if not label.startswith("2025") else label
+    assert service._timeline_date(label, sort) is valid
+
+
+def test_synthesis_missing_summary_and_unusable_dates_are_partial():
+    payload = json.loads(synthesis_result()["text"])
+    payload["executive_summary"] = []
+    payload["timeline"][0].update(date_label="2025", sort_date="2025-01-01")
+    summary, timeline, flags = service.parse_synthesis(json.dumps(payload), result()["citations"])
+    assert not summary and not timeline and len(flags) == 3
+
+
+def test_synthesis_payload_is_bounded_balanced_and_excludes_unknown_sources(tmp_path):
+    job = reserve(tmp_path)
+    for i, track in enumerate(job["tracks"][:4]):
+        track["citations"] = result()["citations"]
+        track["sections"] = [{"heading": "Public", "paragraphs": [{"text": f"Track{i}: " + "public " * 500, "source_urls": [SOURCE]} for _ in range(20)]}]
+    payload = service._synthesis_payload(job)
+    assert len(json.dumps(payload, ensure_ascii=False)) <= 40_000
+    assert all(any(f"Track{i}:" in p["text"] for p in payload["findings"]) for i in range(4))
+    assert "PRIVATE" not in json.dumps(payload)
+    assert all(p["source_urls"] == [SOURCE] for p in payload["findings"])
+
+
+def test_legacy_four_track_history_remains_read_only(tmp_path):
+    job = reserve(tmp_path)
+    job["tracks"] = job["tracks"][:4]
+    job["status"] = "ready"
+    for track in job["tracks"]:
+        track["status"] = "ready"
+    state = service.load(tmp_path); state["jobs"][job["id"]] = job; service._save(tmp_path, state)
+    before = (tmp_path / service.FILENAME).read_bytes()
+    assert service.jobs_for_company(tmp_path, "company-one")[0]["total_tracks"] == 4
+    assert (tmp_path / service.FILENAME).read_bytes() == before
+
+
+def test_optional_finding_roles_and_notes_keep_same_cited_prose_guards():
+    valid = {"text": "The company announced the planting.", "source_urls": [SOURCE], "role": "finding",
+             "qualification": "The statement concerns a planned crop. [web:1]"}
+    rows = [valid, {**valid, "role": "qualification", "qualification": ""},
+            {**valid, "role": "analysis"}, {**valid, "role": []}, {**valid, "qualification": "<i>unsafe</i>"},
+            {**valid, "qualification": "Unknown [web:99]"},
+            {**valid, "qualification": "Uncited https://invented.example/"},
+            {**valid, "qualification": "x" * 801}]
+    sections, flags = service.parse_report(json.dumps({"sections": [{"heading": "Business", "paragraphs": rows}]}), result()["citations"])
+    assert len(sections[0]["paragraphs"]) == 2 and "6 section(s)" in flags[0]
+    assert sections[0]["paragraphs"][0]["qualification"] == "The statement concerns a planned crop."
+    assert sections[0]["paragraphs"][1]["role"] == "qualification"
+    payload = json.loads(synthesis_result()["text"])
+    payload["executive_summary"][0].update(role="finding", qualification="A source-described interest.")
+    payload["timeline"][0].update(role="finding", qualification="A source-described event.")
+    summary, timeline, flags = service.parse_synthesis(json.dumps(payload), result()["citations"])
+    assert not flags and summary[0]["qualification"] and timeline[0]["qualification"]
+    assert timeline[0]["kind"] == "observed" and timeline[0]["role"] == "finding"
+    payload["timeline"][0]["kind"] = []
+    assert service.parse_synthesis(json.dumps(payload), result()["citations"])[1] == []
 
 
 def test_wrong_run_response_and_stale_cancel_do_not_replace_known_id(tmp_path):

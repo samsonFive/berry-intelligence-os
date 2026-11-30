@@ -71,7 +71,9 @@ def test_rendered_html_and_pdf_contain_the_same_accepted_findings_and_source_lin
     assert "UNSUPPORTED_SENTINEL" not in document + pdf_text
     assert '<script>' not in document and '<img src=x' not in document
     assert '&lt;script&gt;' in document and '&lt;img' in document
-    assert document.count('href="https://source.example.org/filing"') == len(accepted) + 1
+    from lxml import html
+    chapter = html.fromstring(document).get_element_by_id("chapter-1")
+    assert len(chapter.xpath('.//li/a[@href="https://source.example.org/filing"]')) == len(accepted)
     uri_links = [annotation.get_object().get("/A", {}).get("/URI") for page in reader.pages for annotation in page.get("/Annots", [])]
     assert "https://source.example.org/filing" in uri_links
 

@@ -51,7 +51,13 @@ def content(job):
                 continue
             for url in urls:
                 used.setdefault(url, {**sources[url], "number": len(used) + 1})
-            paragraphs.append({"text": text, "source_urls": urls})
+            clean = {"text": text, "source_urls": urls}
+            if row.get("role") in {"finding", "qualification"}:
+                clean["role"] = row["role"]
+            note = row.get("qualification")
+            if isinstance(note, str) and note.strip() and len(note) <= 800:
+                clean["qualification"] = note.strip()
+            paragraphs.append(clean)
         if paragraphs:
             sections.append({"heading": str(section.get("heading") or "Findings")[:220], "paragraphs": paragraphs})
     if not sections:
@@ -60,57 +66,8 @@ def content(job):
 
 
 def render(job):
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import LETTER
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, CondPageBreak, PageBreak
-    from pypdf import PdfReader
-    from app.services.landscape_explorer_pdf import _register_fonts, _text
-
-    sections, sources = content(job)
-    _register_fonts()
-    title = str(job["company"]["name"]) + " | Company research report"
-    stamp = str(job.get("created_at") or "")[:10]
-    status = "AI-assisted public research · Unreviewed" + (" · Partial research run" if job.get("status") != "ready" else "")
-    styles = {
-        "title": ParagraphStyle("CompanyDeepTitle", fontName="BINotoBold", fontSize=26, leading=32, textColor=colors.HexColor("#20382d"), spaceAfter=16),
-        "heading": ParagraphStyle("CompanyDeepHeading", fontName="BINotoBold", fontSize=15, leading=20, textColor=colors.HexColor("#294f43"), spaceBefore=18, spaceAfter=10, keepWithNext=True),
-        "body": ParagraphStyle("CompanyDeepBody", fontName="BINoto", fontSize=10, leading=15, leftIndent=12, spaceAfter=11),
-        "meta": ParagraphStyle("CompanyDeepMeta", fontName="BINoto", fontSize=8, leading=12, textColor=colors.HexColor("#52635e"), spaceAfter=12),
-        "source": ParagraphStyle("CompanyDeepSource", fontName="BINoto", fontSize=8, leading=12, spaceAfter=10, splitLongWords=True),
-    }
-    p = lambda txt, style: Paragraph(_text(txt), styles[style])
-    story = [p("COMPANY RESEARCH", "meta"), p(title, "title"), p(stamp + " · " + status, "meta")]
-    chunks = []
-    for index, section in enumerate(sections, 1):
-        story += [CondPageBreak(110), p(f"{index:02d}  {section['heading']}", "heading")]
-        paragraphs = []
-        for row in section["paragraphs"]:
-            refs = " ".join(f'<a href="{escape(url, quote=True)}" color="#23596d">[{sources[url]["number"]}]</a>' for url in row["source_urls"])
-            story.append(Paragraph(_text(row["text"]) + " " + refs, styles["body"]))
-            paragraphs.append("<p>" + escape(row["text"]) + " " + re.sub(r' color="[^"]*"', "", refs) + "</p>")
-        chunks.append(f'<section><span class="number">{index:02d}</span><h2>{escape(section["heading"])}</h2>' + "".join(paragraphs) + "</section>")
-    story += [PageBreak(), p("Source references", "heading")]
-    source_html = []
-    for url, source in sources.items():
-        label = f'[{source["number"]}] {source["title"]}'
-        story.append(Paragraph(_text(label) + '<br/><a href="' + escape(url, quote=True) + '" color="#23596d">' + _text(url) + '</a>', styles["source"]))
-        source_html.append('<li value="' + str(source["number"]) + '"><a href="' + escape(url, quote=True) + '">' + escape(source["title"]) + '</a><small>' + escape(url) + '</small></li>')
-    output = BytesIO()
-    def footer(canvas, doc):
-        canvas.saveState()
-        canvas.setStrokeColor(colors.HexColor("#bdcec5"))
-        canvas.line(48, 34, LETTER[0]-48, 34)
-        canvas.setFont("BINoto", 7)
-        canvas.drawString(48, 22, "Company research | " + stamp)
-        canvas.drawRightString(LETTER[0]-48, 22, str(doc.page))
-        canvas.restoreState()
-    SimpleDocTemplate(output, pagesize=LETTER, leftMargin=48, rightMargin=48, topMargin=45, bottomMargin=49, title=title, author="Berry Intelligence", invariant=1).build(story, onFirstPage=footer, onLaterPages=footer)
-    pdf = output.getvalue()
-    html = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escape(title) + '</title><style>'
-            'body{max-width:900px;margin:45px auto;padding:0 24px;color:#20382d;font:16px/1.65 system-ui,sans-serif}h1{font-size:38px;line-height:1.2}h2{font-size:24px;margin-top:5px}section{margin:38px 0}section p{margin-left:18px}.number{color:#437466;font-weight:700;font-size:13px}a{color:#23596d}small{display:block;color:#52635e;overflow-wrap:anywhere}.meta{color:#52635e;font-size:13px}li{margin:14px 0}@media print{body{margin:0}section{break-inside:auto}h2{break-after:avoid}}'
-            '</style><body><header><p class="number">COMPANY RESEARCH</p><h1>' + escape(title) + '</h1><p class="meta">' + escape(stamp + " · " + status) + '</p></header>' + ''.join(chunks) + '<section><h2>Source references</h2><ol>' + ''.join(source_html) + '</ol></section></body></html>')
-    return {"html": html.encode(), "pdf": pdf, "page_count": len(PdfReader(BytesIO(pdf)).pages), "title": title}
+    from app.services.company_report_layout import render as render_editorial_report
+    return render_editorial_report(job)
 
 
 @serialized_write
@@ -159,7 +116,7 @@ def _publish_locked(root, job, key):
     published = str(job.get("updated_at") or job.get("created_at") or date.today().isoformat())[:10]
     date.fromisoformat(published)
     catalog["reports"].append({"id": key, "title": assets["title"], "subtitle": "AI-assisted public research · Unreviewed" + (" · Partial run" if job["status"] != "ready" else ""),
-        "summary": "Company structures, people, varieties, rights, plantings and public developments with individual source references.",
+        "summary": "Executive summary, visual timeline and detailed company findings with clickable contents and individual source references.",
         "published_date": published, "berry_id": "global", "page_count": assets["page_count"], "company_ids": [job["company"]["id"]],
         "files": {ext: key + "/report." + ext for ext in ("html", "pdf")}})
     if catalog_path.is_symlink() or (catalog_path.read_bytes() if catalog_path.exists() else None) != before:

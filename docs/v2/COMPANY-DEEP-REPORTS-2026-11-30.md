@@ -29,6 +29,30 @@ uncertainty requires recovery of the existing reference; it cannot silently
 retry a paid submission. Duplicate form tokens and active-company requests
 reuse the same run. Two active company reports are allowed at once.
 
+After the four research stages, one medium-effort editorial stage (3 provider
+steps, 6,000 output tokens) prepares the executive summary and visual timeline
+from a balanced, bounded selection of retained public findings. Its citations
+must match sources already attached to those findings. It cannot introduce a
+new source or silently convert an announcement, expectation or allegation into
+an established event. Missing editorial output is marked partial. The original
+four-stage history format remains readable without changing saved history.
+
+The report design follows the supplied NE17 reference: embedded Montserrat and
+Open Sans, teal and berry accents, warm cream details, compact body flow and
+clear visual hierarchy. PDF contents entries show actual page numbers and link
+to chapter destinations; bookmarks and page-foot return links provide alternate
+navigation. HTML provides a responsive contents rail and the same sourced
+summary, timeline, detailed findings and reference index. The timeline separates
+recorded events, company announcements, future expectations and allegations.
+Reference fonts retain their open-license notices and source hashes.
+Primary findings use indented bullets beneath strong chapter headings.
+Source-supported clarifications have an explicit optional qualification field
+or secondary paragraph role, rendered smaller in muted italic type with inset
+shading. Material attribution remains in the main finding. Timeline graphics
+draw a continuous rail, date markers and event panels, including a dashed
+future-expectation treatment; they are not a relabelled bullet list. Oversized
+legacy timeline entries paginate without losing text or citations.
+
 Only structured paragraphs linked to exact provider-native citations are
 rendered. Unsafe or generated-only URLs and uncited paragraphs are excluded.
 This verifies source-reference membership, not factual correctness. AI-assisted
@@ -36,6 +60,10 @@ results retain their unreviewed status and attribution. Claims, allegations,
 application-versus-grant status and planting dates must remain qualified in
 the prose. No fixed research budget guarantees exhaustive discovery. Restricted
 social pages, paid registries and unavailable filings remain coverage limits.
+Native sources explicitly referenced by the returned findings are retained
+ahead of unused search hits, so the source cap does not preferentially discard
+later primary records. A real company identity run exposed and verified this
+case: 17 cited paragraphs survive the retained-source cap after prioritization.
 
 Completed or usable partial reports are saved through POST into
 `INBOX_DIR/finished_reports/`, with immutable HTML and PDF assets and an

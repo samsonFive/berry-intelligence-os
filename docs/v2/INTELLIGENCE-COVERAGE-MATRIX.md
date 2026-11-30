@@ -1,6 +1,6 @@
 # Company research reports — November 30, 2026
 
-A directory-level research action covers structures/registries, varieties/plantings/nurseries, people/public professional activity and commerce/current developments. Four bounded stages retain source-linked paragraphs; generated research is unreviewed and private. JW Nexgen has a minimal public directory identity anchored to Mexican official notices and a separately authored private report. See [scope and limits](COMPANY-DEEP-REPORTS-2026-11-30.md). Release and live verification remain pending until recorded.
+A directory-level research action covers structures/registries, varieties/plantings/nurseries, people/public professional activity and commerce/current developments. Four bounded stages retain source-linked paragraphs, followed by a source-constrained executive summary and visual timeline. Reports include clickable contents, PDF bookmarks and responsive HTML navigation, using the supplied NE17 design reference. Generated research is unreviewed and private. JW Nexgen has a minimal public directory identity anchored to Mexican official notices and a separately authored private report. See [scope and limits](COMPANY-DEEP-REPORTS-2026-11-30.md). Release and live verification remain pending until recorded.
 
 # HTML-only export scope — November 23, 2026
 

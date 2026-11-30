@@ -1,0 +1,45 @@
+[
+  {
+    "font": "Montserrat-Bold.ttf",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf",
+    "source_sha256": "0f7b311b2f3279e4eef9b2f968bcdbab6e28f4daeb1f049f4f278a902bcd82f7",
+    "sha256": "22531ed431c46c3bd58b91cdb718a49ebfcf0b4a43ac4ea45923f859cd70ff3c",
+    "axes": {
+      "wght": 700
+    },
+    "postscript_name": "Montserrat-Bold"
+  },
+  {
+    "font": "OpenSans-Regular.ttf",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans%5Bwdth%2Cwght%5D.ttf",
+    "source_sha256": "36643644f318a812aab2d2ed3bb98f8cf0872527f835fe9398d95fe6b9adb878",
+    "sha256": "741dc8877b8ad149f212d24a759c9183eb1c411b78d6f87b873fbbb151b2899d",
+    "axes": {
+      "wght": 400,
+      "wdth": 100
+    },
+    "postscript_name": "OpenSans-Regular"
+  },
+  {
+    "font": "OpenSans-Bold.ttf",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans%5Bwdth%2Cwght%5D.ttf",
+    "source_sha256": "36643644f318a812aab2d2ed3bb98f8cf0872527f835fe9398d95fe6b9adb878",
+    "sha256": "71f99bc628dbe50f940bb3d3ea9e9e98613c55a9b3ab27f64e28792bbe4bb41d",
+    "axes": {
+      "wght": 700,
+      "wdth": 100
+    },
+    "postscript_name": "OpenSans-Bold"
+  },
+  {
+    "font": "OpenSans-Italic.ttf",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans-Italic%5Bwdth%2Cwght%5D.ttf",
+    "source_sha256": "fe269381e992f32e135801740998544d6235061e37c93ec067ad2be3edd5b17b",
+    "sha256": "2957c75ad7c10f0cf3e7d70f8b42909c0263b8100fc19f5f7f173cdb4a29fd48",
+    "axes": {
+      "wght": 400,
+      "wdth": 100
+    },
+    "postscript_name": "OpenSans-Italic"
+  }
+]

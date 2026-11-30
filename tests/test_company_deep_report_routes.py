@@ -183,14 +183,18 @@ def test_immediately_completed_provider_tracks_are_saved_without_needing_a_poll(
     class ImmediateProvider:
         def start(self, prompt):
             starts.append(prompt)
+            if "Prepare the executive summary" in prompt:
+                text = json.dumps({"executive_summary": [{"text": "The company reports a nursery operation.", "source_urls": ["https://source.example.org/filing"]}],
+                    "timeline": [{"date_label": "2025", "sort_date": "2025", "title": "Nursery disclosure", "text": "The company reports a nursery operation in 2025.", "source_urls": ["https://source.example.org/filing"], "kind": "announced"}]})
+            else:
+                text = json.dumps({"sections": [{"heading": "Public finding", "paragraphs": [{"text": "The company reports a nursery operation in 2025.", "source_urls": ["https://source.example.org/filing"]}]}]})
             return {"provider_id": "fixture-provider-" + str(len(starts)), "provider_status": "completed",
                     "citations": [{"url": "https://source.example.org/filing", "title": "Filing", "reference_ids": ["web:1"]}],
-                    "text": json.dumps({"sections": [{"heading": "Public finding", "paragraphs": [{
-                        "text": "The company reports a nursery operation.", "source_urls": ["https://source.example.org/filing"]}]}]})}
+                    "text": text}
     monkeypatch.setattr(routes, "client_factory", lambda configuration: ImmediateProvider())
     _cheap_assets(monkeypatch)
     response = workspace.client.post("/companies/company-a/reports/start", data={"token": "immediate-provider-token"}, follow_redirects=False)
-    assert response.status_code == 303 and len(starts) == 4
+    assert response.status_code == 303 and len(starts) == 5
     job = next(iter(research.load(workspace.inbox)["jobs"].values()))
     assert job["status"] == "ready"
     catalog = workspace.inbox / "finished_reports/library.json"
