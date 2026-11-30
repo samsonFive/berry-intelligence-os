@@ -52,6 +52,14 @@ shading. Material attribution remains in the main finding. Timeline graphics
 draw a continuous rail, date markers and event panels, including a dashed
 future-expectation treatment; they are not a relabelled bullet list. Oversized
 legacy timeline entries paginate without losing text or citations.
+All generated prose is requested in U.S. English. Visible metadata dates and
+full timeline dates use month-day-year order; chronological sort keys remain
+ISO. Original official identifiers and source titles remain faithful.
+Compact executive findings and comparable short records use two-column cards,
+with longer findings retaining a full-width reading measure. The model is
+asked for concise labeled statements and fragments, without dropping material
+facts or attribution to meet a word target. Secondary notes stay attached to
+their finding. Cards collapse to one column on small screens.
 
 Only structured paragraphs linked to exact provider-native citations are
 rendered. Unsafe or generated-only URLs and uncited paragraphs are excluded.
