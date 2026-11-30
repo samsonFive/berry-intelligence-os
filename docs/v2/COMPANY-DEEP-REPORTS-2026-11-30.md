@@ -6,6 +6,15 @@ Perplexity background research adapter and finished-report library. It does not
 promote claims, alter reviewed intelligence, or send private profile edits,
 contacts, article bodies or workspace notes to a provider.
 
+The workspace's global credit-free setting remains in force. Company reports
+can use a separately authorized private operator allowance,
+`INBOX_DIR/company_report_settings.json` with version 1 and
+`allow_research_credits: true`. This affects only this feature's credential
+lookup; it never changes the environment or enables other paid routes. Without
+the allowance in credit-free mode, the generation action is unavailable and
+the server rejects starts before creating a job. The existing report library
+remains readable. The November 30 user explicitly authorized this scoped use.
+
 An explicit generation request authorizes four sequential high-effort stages:
 
 1. Company identity, structures and regional registries.

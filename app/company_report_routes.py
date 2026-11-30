@@ -1,5 +1,6 @@
 """Company directory entry point for explicitly requested global research."""
 from uuid import uuid4
+import os
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -21,12 +22,29 @@ def context(entity_id):
 
 
 def client_factory(configuration):
+    from app import main
+    from app.services.company_report_settings import credits_allowed
     from app.services.ai_gateway.credentials import MissingCredentialError, resolve_perplexity_api_key
     from app.services.ai_gateway.perplexity_deep_research import DeepResearchClient, ResearchError
     try:
-        return DeepResearchClient(resolve_perplexity_api_key(), configuration=configuration)
+        # This opt-in is confined to the company-report feature. Never mutate
+        # os.environ or enable the platform's other paid research/command lanes.
+        env = None
+        if credits_allowed(main.INBOX_DIR):
+            env = {"PERPLEXITY_API_KEY": os.environ.get("PERPLEXITY_API_KEY", ""), "BIOS_RESEARCH_CREDIT_FREE_ONLY": "0"}
+        return DeepResearchClient(resolve_perplexity_api_key(env), configuration=configuration)
     except MissingCredentialError as exc:
         raise ResearchError("Company research is not connected in this workspace. No provider request was sent.") from exc
+
+
+def availability(inbox_dir):
+    from app.services.ai_gateway.credentials import credit_free_research_enabled
+    from app.services.company_report_settings import credits_allowed
+    if credit_free_research_enabled() and not credits_allowed(inbox_dir):
+        return False, "Company deep research is paused under this workspace's credit-free setting. Saved reports remain available."
+    if not (os.environ.get("PERPLEXITY_API_KEY") or "").strip():
+        return False, "The company research service is not connected. Saved reports remain available."
+    return True, ""
 
 
 def location(entity_id):
@@ -49,9 +67,11 @@ def company_reports(request: Request, entity_id: str):
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     reports = [r for r in list_combined_finished_reports(main._report_library_roots()) if entity_id in r.get("company_ids", [])]
+    can_generate, research_notice = availability(main.INBOX_DIR)
     return main.templates.TemplateResponse(request=request, name="company_deep_reports.html", context={
         "company": company, "jobs": [research.view(j) for j in jobs], "token": uuid4().hex,
         "finished_reports": reports, "authoring_mode": True,
+        "can_generate": can_generate, "research_notice": research_notice,
     })
 
 
@@ -59,6 +79,9 @@ def company_reports(request: Request, entity_id: str):
 async def company_report_start(request: Request, entity_id: str, background_tasks: BackgroundTasks):
     require_edit(request)
     main, entities, _ = context(entity_id)
+    enabled, notice = availability(main.INBOX_DIR)
+    if not enabled:
+        raise HTTPException(503, notice)
     form = await request.form()
     try:
         job, created = research.reserve(main.INBOX_DIR, entities, entity_id, str(form.get("token") or ""))

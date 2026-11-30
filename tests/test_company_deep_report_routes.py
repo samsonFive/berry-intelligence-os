@@ -37,6 +37,7 @@ def workspace(monkeypatch, tmp_path):
     def no_provider(*args, **kwargs):
         raise AssertionError("This test must not contact a research provider")
     monkeypatch.setattr(routes, "client_factory", no_provider)
+    monkeypatch.setattr(routes, "availability", lambda inbox: (True, ""))
     app = FastAPI()
     app.include_router(routes.router)
     return SimpleNamespace(client=TestClient(app), inbox=inbox, entities=entities, rows=rows, captured=captured)
@@ -105,6 +106,12 @@ def test_cross_site_posts_never_reserve_or_submit(workspace, headers):
     response = workspace.client.post("/companies/company-a/reports/start", data={"token": "request-token-000001"}, headers=headers)
     assert response.status_code == 403
     assert not workspace.inbox.exists()
+
+
+def test_disabled_research_does_not_create_a_job_or_contact_provider(workspace, monkeypatch):
+    monkeypatch.setattr(routes, "availability", lambda inbox: (False, "Company research is paused"))
+    response = workspace.client.post("/companies/company-a/reports/start", data={"token": "request-token-000001"})
+    assert response.status_code == 503 and not workspace.inbox.exists()
 
 
 def test_authoring_off_and_unknown_company_cannot_run_reports(workspace, monkeypatch):
