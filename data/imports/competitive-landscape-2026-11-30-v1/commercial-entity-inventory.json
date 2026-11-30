@@ -1,0 +1,45 @@
+{
+  "inventory_version": "competitive-landscape-2026-11-30-v1",
+  "snapshot_date": "2026-11-30",
+  "inventory_kind": "additions_only",
+  "continues_inventory_version": "competitive-landscape-2026-10-30-v1",
+  "base_inventory_sha256": "28916f557c4bcfe862e0e60be0dfe66f33f776e3519f2b814d1d00b425c450f3",
+  "repository_revision": "d4e8e6d9b14c9edbf629e2641f9935438f2db827",
+  "hash_encoding": "sha256_utf8_lf_no_bom",
+  "input_hashes": {
+    "data/entities/companies/company-jw-nexgen.json": "93996cca2eb6d0288d0c3a5cb06959aef48cff9acbe24db2ab5e7ececf57b1bb"
+  },
+  "status": "directory_identity_only_capability_evaluation_pending",
+  "entities": [
+    {
+      "entity_id": "company-jw-nexgen",
+      "display_name": "JW Nexgen Plants",
+      "legal_name": null,
+      "aliases": [
+        "JW Nexgen",
+        "J W Nexgen",
+        "JW Nexgen Plants, S. de R.L. de C.V."
+      ],
+      "entity_type": "company",
+      "entity_status": "unverified",
+      "official_domain": null,
+      "peer_roles": [],
+      "proposed_peer_roles": [],
+      "recorded_roles": [
+        "competitor"
+      ],
+      "berry_ids": [
+        "berry-blackberry",
+        "berry-raspberry"
+      ],
+      "origin_status": "unknown",
+      "destination_status": "unknown",
+      "linked_program_ids": [],
+      "program_context": {},
+      "inclusion_status": "existing_in_scope",
+      "inclusion_reason": "Canonical directory identity added after the returned October handoff",
+      "source_record": "data/entities/companies/company-jw-nexgen.json",
+      "research_status": "not_evaluated_in_historical_handoff"
+    }
+  ]
+}

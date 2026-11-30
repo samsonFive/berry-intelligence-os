@@ -107,6 +107,7 @@ def _present(root: Path, entry: Any) -> dict[str, Any] | None:
         "published_date": published_date,
         "berry_id": berry_id,
         "page_count": page_count,
+        "company_ids": [key for key in entry.get("company_ids", []) if _valid_slug(key)] if isinstance(entry.get("company_ids"), list) else [],
         "files": assets,
         "href": href,
         "html_href": f"{href}/document",

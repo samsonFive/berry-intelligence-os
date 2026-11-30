@@ -29,6 +29,7 @@
   <div class="sh-actions v2-company-actions">
     {% if not static_build %}
       <a class="sh-btn v2-btn v2-btn-quiet" href="/entities/company/compare?ids={{ entity.id }}">Compare</a>
+      {% if authoring_mode %}<a class="sh-btn sh-btn-primary" href="/companies/{{ entity.id }}/reports">Deep research report</a>{% endif %}
       <a class="sh-btn sh-btn-primary" href="/reports/new?origin=company&amp;report_type=competitive_landscape&amp;company_ids={{ entity.id }}&amp;date_window_days=90">Create 90-day report</a>
       <form method="post" action="/watches/toggle">
         <input type="hidden" name="watch_type" value="company">

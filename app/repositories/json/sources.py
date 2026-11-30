@@ -37,6 +37,7 @@ call instead); delete backs the source-delete route."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import uuid
@@ -45,11 +46,13 @@ from typing import Any
 
 from app.repositories.base import DuplicateRecord, InvalidRecord, RecordNotFound, StorageError
 from app.repositories.paths import DEFAULT_DATA_DIR
+from app.services.presentation_memo import ByteMemo
 
 
 class JsonSourceRepository:
     def __init__(self, data_dir: Path = DEFAULT_DATA_DIR) -> None:
         self._path = data_dir / "configuration" / "sources.json"
+        self._parsed = ByteMemo(max_bytes=16_000_000, max_entries=2, max_item=16_000_000)
 
     # -- collection-file mechanics, private ---------------------------------
 
@@ -57,7 +60,19 @@ class JsonSourceRepository:
         if not self._path.exists():
             return []
         try:
-            return json.loads(self._path.read_text(encoding="utf-8"))
+            # Read every byte on every call, including after external edits or
+            # atomic replacement. Metadata alone cannot establish freshness.
+            raw = self._path.read_bytes()
+            key = hashlib.sha256(raw).hexdigest()
+            cached = self._parsed.get(key)
+            if cached is not None:
+                return cached
+            # Match read_text(encoding="utf-8")'s strict decoding and universal
+            # newlines. json.loads(bytes) would also accept BOM/UTF-16 inputs.
+            text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+            sources = json.loads(text)
+            self._parsed.put(key, sources)
+            return sources
         except (OSError, json.JSONDecodeError) as exc:
             raise StorageError(f"could not read {self._path}: {exc}") from exc
 

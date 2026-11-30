@@ -9,6 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "competitive-landscape-2026-10-30-v1"
 REL = Path("data/imports") / VERSION
+CONTINUATION = Path("data/imports/competitive-landscape-2026-11-30-v1")
 
 
 @pytest.fixture
@@ -16,6 +17,10 @@ def packet(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     validator = importlib.import_module("validate_competitive_landscape_handoff")
     shutil.copytree(ROOT / REL, tmp_path / REL)
+    shutil.copytree(ROOT / CONTINUATION, tmp_path / CONTINUATION)
+    company = Path("data/entities/companies/company-jw-nexgen.json")
+    (tmp_path / company).parent.mkdir(parents=True)
+    shutil.copy2(ROOT / company, tmp_path / company)
     shutil.copytree(ROOT / "docs/research" / VERSION, tmp_path / "docs/research" / VERSION)
     return tmp_path, validator
 
@@ -29,12 +34,41 @@ def update(path, transform):
 def test_full_canonical_ecosystem_covered_once(packet):
     root, validator = packet
     assert validator.validate(root, root / REL, check_inputs=False) == []
-    inventory = json.loads((root / REL / "commercial-entity-inventory.json").read_text(encoding="utf-8"))
-    rows = {e["entity_id"]: e for e in inventory["entities"]}
+    entries, errors = validator.inventory_rows(root, root / REL)
+    assert errors == []
+    rows = {e["entity_id"]: e for e in entries}
+    assert len(rows) == len(entries)
     assert {p.stem for p in (ROOT / "data/entities/companies").glob("*.json")} <= rows.keys()
     assert rows["company-example-genetics"]["inclusion_status"] == "out_of_scope"
     assert rows["company-genetics-uruguay"]["official_domain"] is None
     assert rows["company-genetics-uruguay"]["inclusion_status"] == "unresolved_identity"
+    assert rows["company-jw-nexgen"]["entity_status"] == "unverified"
+    assert rows["company-jw-nexgen"]["research_status"] == "not_evaluated_in_historical_handoff"
+    assert rows["company-jw-nexgen"]["peer_roles"] == []
+
+
+def test_continuation_cannot_duplicate_or_omit_an_entity(packet):
+    root, validator = packet
+    path = root / CONTINUATION / "commercial-entity-inventory.json"
+    update(path, lambda d: d["entities"].append(d["entities"][0].copy()))
+    assert any("Duplicate inventory entity" in e for e in validator.validate(root, root / REL, check_inputs=False))
+    update(path, lambda d: d.update(entities=[]))
+    assert any("Continuation input coverage mismatch" in e for e in validator.validate(root, root / REL, check_inputs=False))
+
+
+def test_continuation_source_hash_and_public_scope_are_checked(packet):
+    root, validator = packet
+    company = root / "data/entities/companies/company-jw-nexgen.json"
+    company.write_text(company.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    assert any("Continuation input changed" in e for e in validator.inventory_rows(root, root / REL)[1])
+    update(root / CONTINUATION / "commercial-entity-inventory.json", lambda d: d["entities"][0].update(private_notes="private"))
+    assert any("Invalid public continuation row" in e for e in validator.validate(root, root / REL, check_inputs=False))
+
+
+def test_continuation_is_bound_to_frozen_handoff(packet):
+    root, validator = packet
+    update(root / CONTINUATION / "commercial-entity-inventory.json", lambda d: d.update(base_inventory_sha256="0" * 64))
+    assert any("Invalid inventory continuation" in e for e in validator.validate(root, root / REL, check_inputs=False))
 
 
 def test_missing_batch_is_visible(packet):

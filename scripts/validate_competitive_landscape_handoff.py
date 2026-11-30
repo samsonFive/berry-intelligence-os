@@ -8,6 +8,54 @@ from build_competitive_landscape_handoff import ROOT, SNAPSHOT, text_sha256
 from competitive_landscape_prompt_contract import public_row
 
 
+def inventory_rows(root=ROOT, snapshot=SNAPSHOT, *, check_inputs=True):
+    """Join dated additions without rewriting an already returned handoff."""
+    load = lambda p: json.loads(p.read_text(encoding="utf-8"))
+    inventory_path = snapshot / "commercial-entity-inventory.json"
+    base = load(inventory_path)
+    rows, errors = list(base["entities"]), []
+    seen = {row["entity_id"] for row in rows}
+    for path in sorted((root / "data/imports").glob("competitive-landscape-*/commercial-entity-inventory.json")):
+        if path == inventory_path:
+            continue
+        addition = load(path)
+        if addition.get("continues_inventory_version") != base["inventory_version"]:
+            continue
+        label = addition.get("inventory_version", path.parent.name)
+        if (addition.get("inventory_kind") != "additions_only"
+                or label != path.parent.name
+                or addition.get("base_inventory_sha256") != text_sha256(inventory_path)):
+            errors.append(f"Invalid inventory continuation: {label}")
+        hashes, source_records = addition.get("input_hashes", {}), []
+        for row in addition.get("entities", []):
+            try:
+                allowed = set(public_row(row)) | {"entity_status", "recorded_roles", "inclusion_status", "inclusion_reason", "source_record", "research_status"}
+                if set(row) - allowed or row["research_status"] != "not_evaluated_in_historical_handoff":
+                    raise ValueError()
+                source = row["source_record"]
+                folder = {"company": "companies", "brand": "brands", "breeding_program": "breeding_programs", "retailer": "retailers"}[row["entity_type"]]
+                if source != f"data/entities/{folder}/{row['entity_id']}.json" or source not in hashes:
+                    raise ValueError()
+                source_records.append(source)
+            except (KeyError, TypeError, ValueError):
+                errors.append(f"Invalid public continuation row: {label}")
+                continue
+            if row["entity_id"] in seen:
+                errors.append(f"Duplicate inventory entity: {row['entity_id']}")
+            seen.add(row["entity_id"])
+            rows.append(row)
+        if set(source_records) != set(hashes):
+            errors.append(f"Continuation input coverage mismatch: {label}")
+        if check_inputs:
+            for name, expected in hashes.items():
+                if name not in source_records:
+                    continue
+                source = root / name
+                if not source.is_file() or text_sha256(source) != expected:
+                    errors.append(f"Continuation input changed: {name}")
+    return rows, errors
+
+
 def validate(root=ROOT, snapshot=SNAPSHOT, *, check_inputs=True):
     errors = []
     load = lambda p: json.loads(p.read_text(encoding="utf-8"))
@@ -65,6 +113,8 @@ def validate(root=ROOT, snapshot=SNAPSHOT, *, check_inputs=True):
             errors.append(f"Invalid anchors: {cap['capability_id']}")
         if set(cap["unscored_states"]) != {"unknown", "not_applicable"}:
             errors.append(f"Unscored states conflated: {cap['capability_id']}")
+    _, continuation_errors = inventory_rows(root, snapshot, check_inputs=check_inputs)
+    errors.extend(continuation_errors)
     return errors
 
 

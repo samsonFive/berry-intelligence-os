@@ -2,6 +2,18 @@
 
 Finished research reports are shareable documents for reviewing variety profiles, company developments, commercial context, and unanswered questions. The Regina profile is the reference for variety reports. The standard is descriptive; recommendations, decision gates, and review deadlines belong only in reports explicitly commissioned for that purpose.
 
+Company reports open with an executive summary, clickable contents and a drawn
+visual timeline that can stand alone as a quick reading of the important events.
+Use strong headings, indented primary findings and bullets; qualifications and
+status notes are secondary, smaller, muted and italic, with inset shading when
+helpful. Use space efficiently while retaining readable type and source links.
+PDFs include actual contents page numbers, bookmarks and return links. HTML
+offers responsive internal navigation. Use U.S. English and month-day-year
+dates, such as November 30, 2026. Preserve original legal identifiers, source
+titles and explicitly quoted foreign-language excerpts. The company research
+generator follows the supplied NE17 typography and accent palette, adapted to
+this information hierarchy rather than copying its newsletter content.
+
 ## Standard variety profile
 
 Start with [the variety and commercial profile template](templates/variety-commercial-profile.md). Use four pages when the available material supports that length; add pages when useful detail would otherwise be lost.

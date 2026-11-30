@@ -28,7 +28,7 @@ import fnmatch
 import json
 import os
 from copy import deepcopy
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -36,6 +36,16 @@ from jsonschema import Draft202012Validator, FormatChecker
 from app.repositories.base import DuplicateRecord, InvalidRecord, RecordNotFound, StorageError
 
 _CacheSignature = tuple[tuple[str, int, int], ...]
+
+
+def _inventory_path_key(path: Path) -> tuple[str, ...]:
+    """Prepare native Path ordering once for same-root inventory entries.
+
+    Windows Path comparison lowercases components; os.path.normcase can use a
+    different Unicode mapping. POSIX ordering preserves the original case.
+    """
+    parts = path.parts
+    return tuple(part.lower() for part in parts) if isinstance(path, PureWindowsPath) else parts
 
 
 def safe_record_id(record_id: str) -> str:
@@ -122,7 +132,7 @@ class JsonRecordRepository:
                     is_directory = False
                 if is_directory:
                     pending.append(Path(entry.path))
-        inventory.sort(key=lambda entry: entry[0])
+        inventory.sort(key=lambda entry: _inventory_path_key(entry[0]))
         return ([entry[0] for entry in inventory],
                 tuple((str(path), mtime, size) for path, mtime, size in inventory))
 

@@ -7467,7 +7467,11 @@ def _intelligence_page_context(
         values = {} if record.get("status") == "published" else _default_review_values(record)
     reviewer = _default_reader_reviewer(request, values)
     values = {**values, "reviewer": reviewer}
-    attribution = attribute_draft(record, entities, sources=source_index)
+    if overlay:
+        from app.services.draft_attribution import reader_attribution
+        attribution = reader_attribution(record, entities, sources=source_index)
+    else:
+        attribution = attribute_draft(record, entities, sources=source_index)
     if record.get("status") != "published":
         values = _overlay_attribution_companies(values, {"primary_subject": attribution.get("primary"), "title_companies": [
             hit for hit in (attribution.get("suggested") or []) if hit.get("entity_type") == "company" and hit.get("location") == "title"
@@ -8763,7 +8767,7 @@ def finished_report_document(report_id: str) -> FileResponse:
             "Cache-Control": "private, no-cache",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": (
-                "default-src 'none'; img-src data:; style-src 'unsafe-inline'; "
+                "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; "
                 "base-uri 'none'; frame-ancestors 'self'; form-action 'none'"
             ),
         },
@@ -11742,6 +11746,8 @@ from app.map_region_routes import router as map_region_router
 app.include_router(map_region_router)
 from app.company_routes import router as company_router
 app.include_router(company_router)
+from app.company_report_routes import router as company_report_router
+app.include_router(company_report_router)
 from app.variety_photo_routes import router as variety_photo_router
 app.include_router(variety_photo_router)
 from app.variety_catalog_routes import router as variety_catalog_router
