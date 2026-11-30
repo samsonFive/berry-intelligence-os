@@ -50,7 +50,7 @@ Source-supported clarifications have an explicit optional qualification field
 or secondary paragraph role, rendered smaller in muted italic type with inset
 shading. Material attribution remains in the main finding. Timeline graphics
 draw a continuous rail, date markers and event panels, including a dashed
-future-expectation treatment; they are not a relabelled bullet list. Oversized
+future-expectation treatment; they are not a relabeled bullet list. Oversized
 legacy timeline entries paginate without losing text or citations.
 Reports use U.S. Letter pages. All generated prose is requested in U.S. English. Visible metadata dates and
 full timeline dates use month-day-year order; chronological sort keys remain
@@ -60,6 +60,30 @@ with longer findings retaining a full-width reading measure. The model is
 asked for concise labeled statements and fragments, without dropping material
 facts or attribution to meet a word target. Secondary notes stay attached to
 their finding. Cards collapse to one column on small screens.
+
+Research and synthesis share one versioned editorial standard. New prompts use
+natural, concise American English, clear ownership subjects and “as of” dates,
+plain terminology in general prose, and labeled English translations alongside
+useful original-language captions. Proper names, legal identifiers, source
+titles and quoted wording stay faithful. Source labels have readable spacing;
+source URLs and identifier values are never rewritten for appearance.
+
+Explicit JSON-escaped newlines separate independent card points. Semicolons and
+sentence punctuation never create bullets, so linked clauses, abbreviations
+and quoted captions remain coherent. Single statements stay single statements;
+the renderer does not capitalize a dangling clause to disguise a bad boundary.
+The existing text, source URLs, role and qualification fields are unchanged.
+Claims and allegations retain material attribution in their primary finding;
+supporting scope notes remain smaller, muted and italic.
+
+Visible single dates, date ranges and seasons use U.S. forms: November 13, 2025;
+May 25–26, 2022; June–August 2026; and Fall 2014. A validated timeline range
+must begin at its chronological sort key and preserve the source's precision.
+Invalid dates, reversed ranges and mismatched first bounds are excluded by the
+same source-bound synthesis validation. Stored sort keys remain ISO. Formatting
+does not invent a month or day, convert a publication date into an event date,
+or change official source wording. Older saved history remains readable without
+an on-disk migration or a new research request.
 
 Only structured paragraphs linked to exact provider-native citations are
 rendered. Unsafe or generated-only URLs and uncited paragraphs are excluded.

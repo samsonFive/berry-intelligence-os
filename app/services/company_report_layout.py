@@ -6,9 +6,29 @@ from io import BytesIO
 from pathlib import Path
 from threading import RLock
 
+from app.services.company_report_editorial import canonical_timeline_date, card_parts, normalize_prose
+
 _FONTS = Path(__file__).resolve().parents[1] / "assets/pdf-fonts/company-reports"
 _LOCK = RLock()
 TEAL, BERRY, CREAM, INK = "#0093B4", "#D54C7F", "#FFF1E0", "#231F20"
+
+
+def _text(value):
+    """Escape literal report text and select existing CJK fonts, without rewriting punctuation."""
+    runs, current, font = [], [], None
+    for character in str("" if value is None else value):
+        code = ord(character)
+        target = ("HeiseiMin-W3" if 0x3040 <= code <= 0x30FF else "HYSMyeongJo-Medium" if 0xAC00 <= code <= 0xD7AF else
+                  "STSong-Light" if 0x3400 <= code <= 0x9FFF else None)
+        if target != font and current:
+            text = escape("".join(current))
+            runs.append(text if font is None else f'<font name="{font}">{text}</font>')
+            current = []
+        current.append(character); font = target
+    if current:
+        text = escape("".join(current))
+        runs.append(text if font is None else f'<font name="{font}">{text}</font>')
+    return "".join(runs)
 
 
 def us_date(value):
@@ -22,12 +42,8 @@ def us_date(value):
 
 
 def us_timeline_label(row):
-    value = str(row.get("sort_date") or "")
-    if len(value) == 10:
-        return us_date(value)
-    if len(value) == 7:
-        return us_date(value + "-01").split(" 1, ", 1)[0] + " " + value[:4]
-    return str(row.get("date_label") or "").replace("Autumn", "Fall").replace("autumn", "fall")
+    label = str(row.get("date_label") or "")
+    return canonical_timeline_date(label, row.get("sort_date")) or label
 
 
 def register_fonts():
@@ -67,11 +83,23 @@ def render(job):
     from reportlab.platypus.tableofcontents import TableOfContents
     from pypdf import PdfReader
     from app.services.company_deep_report_artifacts import content
-    from app.services.landscape_explorer_pdf import _text
 
     register_fonts()
     sections, sources = content(job)
+    company = job["company"]
+    protected = [company.get("name"), company.get("legal_name"), *company.get("aliases", []),
+                 *(source["title"] for source in sources.values())]
+    def editorial_row(row):
+        clean = {**row, "text": normalize_prose(row["text"], protected)}
+        if row.get("qualification"):
+            clean["qualification"] = normalize_prose(row["qualification"], protected)
+        if "title" in row:
+            clean["title"] = normalize_prose(row["title"], protected)
+        return clean
+    sections = [{**section, "heading": normalize_prose(section["heading"], protected),
+                 "paragraphs": [editorial_row(row) for row in section["paragraphs"]]} for section in sections]
     summary, timeline = front_matter(job, sources, sections)
+    summary, timeline = [editorial_row(row) for row in summary], [editorial_row(row) for row in timeline]
     name = str(job["company"]["name"])
     title = name + " | Company research report"
     stamp = us_date(job.get("created_at"))
@@ -109,12 +137,6 @@ def render(job):
         if row.get("qualification"):
             suffix = '<p class="qualification">' + escape(row["qualification"]) + '</p>'
         return content + (suffix if tag == "li" else '') + '</' + tag + '>' + (suffix if tag != "li" else '')
-    def card_parts(row):
-        label, separator, rest = row["text"].strip().partition(": ")
-        titled = bool(separator and len(label) <= 70)
-        body = rest if titled else row["text"]
-        pieces = body.split("\n") if "\n" in body else body.split("; ")
-        return label if titled else "", [part.strip().removeprefix("• ") for part in pieces if part.strip()]
     def card_blocks(row):
         label, points = card_parts(row)
         blocks = [Paragraph('<b>' + _text(label) + ':</b>', styles["card"])] if label else []
@@ -136,6 +158,12 @@ def render(job):
         table = Table(data, colWidths=[(doc.width-12)/2, 12, (doc.width-12)/2], hAlign="LEFT", spaceAfter=12)
         commands = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 10), ("RIGHTPADDING", (0, 0), (-1, -1), 10), ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 9)]
         for index in range(len(data)):
+            if index == len(data)-1 and len(rows) % 2:
+                commands.extend([("SPAN", (0, index), (2, index)),
+                                 ("BACKGROUND", (0, index), (2, index), colors.HexColor("#FFF7ED")),
+                                 ("LINEABOVE", (0, index), (2, index), 1.5, teal),
+                                 ("LINEBELOW", (0, index), (2, index), 6, colors.white)])
+                continue
             for column in (0, 2):
                 if data[index][column]:
                     commands.extend([("BACKGROUND", (column, index), (column, index), colors.HexColor("#FFF7ED")), ("LINEABOVE", (column, index), (column, index), 1.5, teal), ("LINEBELOW", (column, index), (column, index), 6, colors.white)])
@@ -309,6 +337,7 @@ def render(job):
     css += '.meta{font-style:italic;color:#777075}.findings{padding-left:24px;margin:10px 0 16px}.findings li{padding-left:5px}.findings li::marker{color:var(--teal)}.qualification{font-size:13px;font-style:italic;line-height:1.5;color:#6b6367;background:#f8f4ef;margin:5px 4px 16px 24px;padding:8px 12px;box-shadow:1px 2px 4px #ded8d333}.timeline{position:relative}.timeline:before{content:"";position:absolute;left:105px;top:0;bottom:23px;width:2px;background:var(--teal)}.timeline .event{border:0;background:#fff7ed;padding:12px 17px;box-shadow:2px 3px 5px #ded8d355}.timeline .event:before{left:-14px;top:18px}.timeline .planned .event{border:1px dashed var(--berry)}.timeline small{font-style:italic}.timeline .qualification{margin:8px 0 0}@media(max-width:760px){.timeline:before{left:74px}.timeline .event{padding:10px 12px}.timeline .event:before{left:-14px}}'
     css += '.finding-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0 22px}.finding-card{background:#fff7ed;border-top:2px solid var(--teal);padding:14px 16px;box-shadow:1px 2px 4px #ded8d333}.finding-card strong{font-family:ReportDisplay;font-size:15px}.finding-card p{margin:7px 0;font-size:15px}.finding-card .qualification{font-size:12px;margin:8px 0 0;padding:0;background:none;box-shadow:none}@media(max-width:600px){.finding-grid{grid-template-columns:1fr}}'
     css += '.card-points{padding-left:17px;margin:9px 0}.card-points li{margin:5px 0}.card-points li::marker{color:var(--teal)}.finding-card .card-refs{font-size:11px;margin-top:7px}'
+    css += '.finding-grid>.finding-card:last-child:nth-child(odd){grid-column:1/-1}'
     summary_html = (html_finding(summary[0]) + ('<div class="finding-grid">' + ''.join(html_card(row) for row in summary[1:]) + '</div>' if compact_summary else '<ol>' + ''.join(html_finding(row, "li") for row in summary[1:]) + '</ol>')) if summary else ""
     timeline_html = ''.join('<li class="' + row["kind"] + '"><time>' + escape(row["date_label"]) + '</time><div class="event"><h3>' + escape(row["title"]) + '</h3><small>' + kind_labels[row["kind"]] + '</small>' + html_finding(row) + '</div></li>' for row in timeline)
     html = ('<!doctype html><html lang="en-US"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + escape(title) + '</title><style>' + css + '</style><body><header><p class="section-number">COMPANY BRIEF / ' + escape(stamp) + '</p><h1>' + escape(name) + '</h1><p class="meta">' + escape(status) + '</p></header><div class="report"><nav aria-label="Contents"><details open><summary>Contents</summary>' + ''.join('<a href="#' + key + '">' + escape(label) + '</a>' for key, label in navigation) + '</details></nav><main><section id="executive-summary"><span class="section-number">START HERE</span><h2>Executive summary</h2>' + summary_html + '</section><section id="visual-timeline"><h2>Visual timeline</h2><ol class="timeline">' + timeline_html + '</ol></section>' + ''.join(html_details) + '<section id="source-references"><h2>Source references</h2><ol>' + ''.join(source_html) + '</ol></section><footer><a href="#executive-summary">Back to executive summary</a></footer></main></div></body></html>')

@@ -2,6 +2,8 @@
 
 The company directory gains a bounded, resumable four-stage public research workflow, a final editorial summary/timeline stage, and navigable private HTML/PDF artifacts. Native citation membership is enforced, but source truth, complete registry coverage, inaccessible social posts and paid procurement records still require analyst assessment. See [the feature contract](COMPANY-DEEP-REPORTS-2026-11-30.md). No claim is promoted into reviewed intelligence.
 
+The November 30 editorial follow-up addresses presentation defects found while proofreading the authored report: punctuation no longer splits card points; common author-prose spelling and unambiguous dates follow U.S. conventions; real timeline ranges retain source precision. Quotes, names, identifiers, source titles and source references stay intact. The deterministic checks exercise PDF/HTML parity and unchanged saved research. These corrections do not resolve the acquisition and source-truth limits above.
+
 # HTML-only viewer publishing checkpoint — November 23, 2026
 
 Package 3 removes browser JavaScript/storage and adds native CSS directory filters, corporate-only tiers/projects and explicit report selection. SharePoint acceptance is still open: verify inline CSS, :has selector support, relative folder links/downloads and retirement of deselected report files. A new empty corporate staging directory is required. Shared project status editing remains a source/publish workflow rather than a browser save feature.
