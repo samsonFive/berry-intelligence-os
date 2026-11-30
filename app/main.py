@@ -11742,6 +11742,8 @@ from app.map_region_routes import router as map_region_router
 app.include_router(map_region_router)
 from app.company_routes import router as company_router
 app.include_router(company_router)
+from app.company_report_routes import router as company_report_router
+app.include_router(company_report_router)
 from app.variety_photo_routes import router as variety_photo_router
 app.include_router(variety_photo_router)
 from app.variety_catalog_routes import router as variety_catalog_router

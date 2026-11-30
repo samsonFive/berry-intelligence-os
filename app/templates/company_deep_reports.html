@@ -1,0 +1,29 @@
+{% extends "glasshouse_base.html" %}
+{% set breadcrumb_items = [{'label':'Companies','href':'/entities/company'},{'label':company.name,'href':company.profile_url},{'label':'Research reports'}] %}
+{% block title %}{{ company.name }} · Research reports{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="/static/company_workspace.css?v=9">{% endblock %}
+{% block content %}
+<div class="company-workspace">
+<header class="digest-heading"><div><p class="eyebrow">COMPANY RESEARCH</p><h1>{{ company.name }}</h1><p>Global company reports with individual source references.</p></div><a class="outline-button" href="{{ company.profile_url }}">Company profile →</a></header>
+<section class="company-panel"><h2>Generate a deep research report</h2><p>Research company structures and registries; varieties, rights and plantings; people and their public professional posts; and commercial developments, news and court records.</p>
+<p>Four research stages run in sequence. Each uses the connected research service and can take several minutes. This page checks progress while open and saves the completed report in Saved Reports with a PDF download. You can leave and return to continue a run.</p>
+<form method="post" action="/companies/{{ company.id }}/reports/start"><input type="hidden" name="token" value="{{ token }}"><button class="green-button" type="submit">Generate company report</button></form>
+<details><summary>Research scope</summary><p>Only the public company name, aliases and catalog website are sent to the connected research service. Results remain AI-assisted, unreviewed public research. Company claims and allegations retain their attribution. This report does not change reviewed intelligence or company records.</p></details></section>
+{% if finished_reports %}<section class="company-panel"><h2>Saved reports</h2>{% for report in finished_reports %}<p><a href="{{ report.href }}"><b>{{ report.title }}</b></a><br>{{ report.published_date }} · {{ report.page_count }} pages · <a href="{{ report.download_href }}">Download PDF</a></p>{% endfor %}</section>{% endif %}
+<section aria-label="Research history"><h2>Research runs</h2>
+{% for job in jobs %}<article class="company-panel" id="{{ job.id }}"><div class="digest-toolbar"><h3>{{ job.created_at[:10] }} · {{ job.status|replace('_',' ')|capitalize }}</h3><small>AI-assisted public research · Unreviewed</small></div>
+<ol>{% for track in job.tracks %}<li><b>{{ track.title|default(track.label|default(track.id)) }}</b> · {{ track.status|replace('_',' ') }}{% if track.error %}<p role="alert">{{ track.error }}</p>{% endif %}</li>{% endfor %}</ol>
+{% if job.error %}<p role="alert">{{ job.error }}</p>{% endif %}
+<div class="company-socials">
+{% if job.status == 'requested' %}<form method="post" action="/companies/{{ company.id }}/reports/{{ job.id }}/resume"><input type="hidden" name="revision" value="{{ job.revision }}"><button class="outline-button">Continue research</button></form>{% endif %}
+{% if job.status in ['running','cancelling'] %}<form data-company-report-check method="post" action="/companies/{{ company.id }}/reports/{{ job.id }}/check"><input type="hidden" name="revision" value="{{ job.revision }}"><button class="green-button">Check progress &amp; continue</button></form>{% endif %}
+{% if job.status in ['requested','running','cancelling'] %}<form method="post" action="/companies/{{ company.id }}/reports/{{ job.id }}/cancel"><input type="hidden" name="revision" value="{{ job.revision }}"><button class="outline-button">Stop research</button></form>{% endif %}
+{% if job.status in ['ready','partial'] and job.report_sections %}<form method="post" action="/companies/{{ company.id }}/reports/{{ job.id }}/save"><input type="hidden" name="revision" value="{{ job.revision }}"><button class="green-button">Save report &amp; PDF</button></form>{% endif %}
+</div>
+{% if job.status in ['submission_uncertain','submitting'] %}<details><summary>Reconnect this research run</summary><p>The request may have started. Reconnect its existing reference to avoid a duplicate paid request.</p><form method="post" action="/companies/{{ company.id }}/reports/{{ job.id }}/recover"><input type="hidden" name="revision" value="{{ job.revision }}"><label>Research run reference<input name="provider_id" required maxlength="180"></label><label><input type="checkbox" name="confirm_run" value="yes" required> This reference belongs to this company research stage.</label><button class="outline-button">Reconnect run</button></form></details>{% endif %}
+{% if job.report_sections %}<details><summary>Preview sourced findings</summary>{% for section in job.report_sections %}<h3>{{ section.heading }}</h3>{% for paragraph in section.paragraphs %}<p>{{ paragraph.text }} {% for url in paragraph.source_urls %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">[source {{ loop.index }}]</a>{% endfor %}</p>{% endfor %}{% endfor %}</details>{% endif %}
+{% if job.flags %}<details><summary>Research notes</summary><ul>{% for flag in job.flags %}<li>{{ flag }}</li>{% endfor %}</ul></details>{% endif %}
+</article>{% else %}<p>No company report runs yet.</p>{% endfor %}</section>
+</div>
+{% endblock %}
+{% block scripts %}{{ super() }}<script src="/static/company_deep_reports.js?v=1"></script>{% endblock %}

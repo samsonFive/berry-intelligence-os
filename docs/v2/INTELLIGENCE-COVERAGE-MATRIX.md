@@ -1,3 +1,7 @@
+# Company research reports — November 30, 2026
+
+A directory-level research action covers structures/registries, varieties/plantings/nurseries, people/public professional activity and commerce/current developments. Four bounded stages retain source-linked paragraphs; generated research is unreviewed and private. JW Nexgen has a minimal public directory identity anchored to Mexican official notices and a separately authored private report. See [scope and limits](COMPANY-DEEP-REPORTS-2026-11-30.md). Release and live verification remain pending until recorded.
+
 # HTML-only export scope — November 23, 2026
 
 Company and variety directories now have corporate tier filters (associated-company matching for varieties), with Projects and selected Reports sections in package 3. Tier/project/flavor inputs stay corporate. Finished library artifacts and saved prose are explicit opt-in exports, not new evidence acquisition or review/promotion. The repository-only preview contains no selected report or real corporate project/tier assignment.

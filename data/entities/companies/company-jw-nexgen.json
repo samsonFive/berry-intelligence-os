@@ -1,0 +1,21 @@
+{
+  "id": "company-jw-nexgen",
+  "record_type": "entity",
+  "entity_type": "company",
+  "name": "JW Nexgen Plants",
+  "aliases": ["JW Nexgen", "J W Nexgen", "JW Nexgen Plants, S. de R.L. de C.V."],
+  "status": "unverified",
+  "description": "Mexican plant-variety applicant and rights recipient named in official plant-variety notices. Company research is available separately from reviewed intelligence.",
+  "roles": ["competitor"],
+  "berry_ids": ["berry-blackberry", "berry-raspberry"],
+  "evidence_ids": [],
+  "fact_ids": [],
+  "relationship_ids": [],
+  "attributes": {
+    "public_identity_sources": [
+      "https://sidof.segob.gob.mx/notas/docFuente/5777144",
+      "https://dof.gob.mx/nota_detalle_popup.php?codigo=5739683"
+    ],
+    "identity_note": "Mexican entity; distinct from Australia's Nexgen Plants Pty Ltd. Named in Mexico's official 2024 and 2025 variety-rights notices. No ownership or commercial footprint is inferred by this directory entry."
+  }
+}
