@@ -61,7 +61,7 @@ def front_matter(job, sources, sections):
 
 def render(job):
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.pagesizes import LETTER
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.platypus import BaseDocTemplate, PageTemplate, Frame, Paragraph, Spacer, PageBreak, CondPageBreak, Flowable, Table, TableStyle
     from reportlab.platypus.tableofcontents import TableOfContents
@@ -150,10 +150,10 @@ def render(job):
                 self.canv.addOutlineEntry(flowable.nav_label, key, level=0, closed=False)
                 if key != "contents":
                     self.notify("TOCEntry", (0, escape(flowable.nav_label), self.page, key))
-    doc = Document(output, pagesize=A4, leftMargin=43, rightMargin=43, topMargin=46, bottomMargin=45,
+    doc = Document(output, pagesize=LETTER, leftMargin=43, rightMargin=43, topMargin=46, bottomMargin=45,
                    title=title, author="Berry Intelligence", pageCompression=1, invariant=1)
     def page_chrome(canvas, document):
-        width, height = A4
+        width, height = LETTER
         canvas.saveState()
         canvas.setFillColor(cream)
         canvas.rect(0, height-29, width, 29, fill=1, stroke=0)

@@ -52,7 +52,7 @@ shading. Material attribution remains in the main finding. Timeline graphics
 draw a continuous rail, date markers and event panels, including a dashed
 future-expectation treatment; they are not a relabelled bullet list. Oversized
 legacy timeline entries paginate without losing text or citations.
-All generated prose is requested in U.S. English. Visible metadata dates and
+Reports use U.S. Letter pages. All generated prose is requested in U.S. English. Visible metadata dates and
 full timeline dates use month-day-year order; chronological sort keys remain
 ISO. Original official identifiers and source titles remain faithful.
 Compact executive findings and comparable short records use two-column cards,

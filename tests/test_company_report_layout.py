@@ -36,6 +36,7 @@ def test_summary_timeline_contents_pdf_bookmarks_and_source_links_are_consistent
                {**planned, "title": "Expected harvest", "date_label": "2027", "sort_date": "2027", "kind": "planned"}]}
     result = layout.render(job)
     reader = PdfReader(BytesIO(result["pdf"]))
+    assert tuple(float(value) for value in reader.pages[0].mediabox[2:]) == (612.0, 792.0)
     pages = [page.extract_text() for page in reader.pages]
     assert "Executive summary" in pages[0] and past["text"] in pages[0]
     assert "November 30, 2026" in pages[0] and "2026-11-30" not in pages[0]
