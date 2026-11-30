@@ -1,14 +1,36 @@
 """Private, immutable company reports in the existing finished-report library."""
 from datetime import date
+from contextlib import contextmanager
 from hashlib import sha256
 from html import escape
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import re
 
 from app.services.analyst_state_io import atomic_json, serialized_write
 from app.services.map_regions import public_source_url
+
+
+@contextmanager
+def catalog_lock(root):
+    """Share the operator installer's lock across processes and app workers."""
+    path = root / ".finished-report-install.lock"
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except FileExistsError as exc:
+        raise ValueError("Another report is being saved. Try saving this completed run again shortly.") from exc
+    owned = os.fstat(descriptor)
+    try:
+        os.write(descriptor, (str(os.getpid()) + "\n").encode("ascii"))
+        os.fsync(descriptor)
+        yield
+    finally:
+        os.close(descriptor)
+        current = path.lstat()
+        if (current.st_dev, current.st_ino) == (owned.st_dev, owned.st_ino):
+            path.unlink()
 
 
 def content(job):
@@ -103,10 +125,16 @@ def publish(inbox_dir, job):
     root.mkdir(parents=True, exist_ok=True)
     if root.is_symlink() or root.resolve().parent != Path(inbox_dir).resolve():
         raise ValueError("Report storage is unavailable")
+    with catalog_lock(root):
+        return _publish_locked(root, job, key)
+
+
+def _publish_locked(root, job, key):
     catalog_path = root / "library.json"
     if catalog_path.is_symlink():
         raise ValueError("Report catalog is unavailable")
-    catalog = json.loads(catalog_path.read_text(encoding="utf-8-sig")) if catalog_path.exists() else {"reports": []}
+    before = catalog_path.read_bytes() if catalog_path.exists() else None
+    catalog = json.loads(before.decode("utf-8-sig")) if before is not None else {"reports": []}
     if (not isinstance(catalog, dict) or not isinstance(catalog.get("reports"), list)
             or any(not isinstance(row, dict) or not isinstance(row.get("id"), str) for row in catalog["reports"])
             or len({row["id"] for row in catalog["reports"]}) != len(catalog["reports"])):
@@ -134,5 +162,7 @@ def publish(inbox_dir, job):
         "summary": "Company structures, people, varieties, rights, plantings and public developments with individual source references.",
         "published_date": published, "berry_id": "global", "page_count": assets["page_count"], "company_ids": [job["company"]["id"]],
         "files": {ext: key + "/report." + ext for ext in ("html", "pdf")}})
+    if catalog_path.is_symlink() or (catalog_path.read_bytes() if catalog_path.exists() else None) != before:
+        raise ValueError("The report catalog changed while saving. Try saving this completed run again.")
     atomic_json(catalog_path, catalog)
     return key

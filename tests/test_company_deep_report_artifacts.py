@@ -82,6 +82,38 @@ def test_report_without_any_valid_source_supported_findings_cannot_render(job):
         artifacts.render(job)
 
 
+def test_existing_operator_lock_is_preserved_and_no_assets_are_written(tmp_path, job, cheap_render):
+    root = tmp_path / "finished_reports"
+    root.mkdir()
+    lock = root / ".finished-report-install.lock"
+    lock.write_bytes(b"operator-owned\n")
+    with pytest.raises(ValueError, match="Another report"):
+        artifacts.publish(tmp_path, job)
+    assert lock.read_bytes() == b"operator-owned\n"
+    assert not (root / job["id"]).exists() and not cheap_render
+
+
+def test_noncooperating_catalog_change_is_preserved_without_lost_updates(tmp_path, job, monkeypatch):
+    root = tmp_path / "finished_reports"
+    root.mkdir()
+    path = root / "library.json"
+    path.write_text('{"reports":[]}', encoding="utf8")
+    changed = '{"reports":[{"id":"concurrent-report","title":"Keep me"}]}'
+    def render(value):
+        path.write_text(changed, encoding="utf8")
+        return {"html": b"<html>finding</html>", "pdf": b"%PDF-fixture", "title": "Report", "page_count": 1}
+    monkeypatch.setattr(artifacts, "render", render)
+    with pytest.raises(ValueError, match="catalog changed"):
+        artifacts.publish(tmp_path, job)
+    assert path.read_text() == changed
+    assert not (root / ".finished-report-install.lock").exists()
+
+
+def test_pdf_assets_are_deterministic_for_safe_recovery_after_interruption(job):
+    first, second = artifacts.render(job), artifacts.render(job)
+    assert first["pdf"] == second["pdf"] and first["html"] == second["html"]
+
+
 def test_publish_appends_without_changing_existing_reports_assets_or_metadata(tmp_path, job, cheap_render):
     root = tmp_path / "finished_reports"
     root.mkdir()
