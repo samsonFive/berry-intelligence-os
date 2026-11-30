@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import json
+import re
 from threading import Event
 
 import httpx
@@ -295,11 +296,75 @@ def test_prompts_use_american_english_month_first_dates_and_compact_findings(tmp
         assert "American English" in text and "MM/DD/YYYY" in text
         assert "November 13, 2025" in text
         assert "Label: statement" in text and "repeated introductions" in text
-        assert "semicolons or JSON-escaped newlines; one fact per item" in text
+        assert service.EDITORIAL_RULES in text
+        assert f"Editorial standard {service.EDITORIAL_STANDARD_VERSION}:" in text
+        assert "semicolons or JSON-escaped newlines; one fact per item" not in text
+        assert not re.search(r"\b(?:for|by|maximum|than)(?=\d)", text)
         assert "rather than omit them to meet a word target" in text
     assert service._timeline_date("November 13, 2025", "2025-11-13")
     assert service._timeline_date("November 2025", "2025-11")
     assert service._timeline_date("2014", "2014")
+    assert job["config"]["prompt_version"] == "company-deep-report-v2"
+    assert service._configuration(job, job["tracks"][-1])["prompt_version"] == "company-report-synthesis-v2"
+
+
+def test_cited_fact_units_keep_linked_clauses_quotes_and_explicit_newlines():
+    text = ('Ownership: The group reports 50% in Example Nursery; the interest is dated November 30, 2026.\n'
+            'Spanish: “Programa de propagación; selección de otoño.”\n'
+            'English translation: “Propagation program; fall selection.”\n'
+            'Application 135: The named applicant is Programme Nursery Centre Ltd.')
+    note = 'The filing records an application; it does not establish a grant.'
+    row = {"text": text, "qualification": note, "role": "finding", "source_urls": [SOURCE]}
+    sections, flags = service.parse_report(json.dumps({"sections": [{"heading": "Public nursery record", "paragraphs": [row]}]}), result()["citations"])
+    assert not flags
+    assert sections[0]["paragraphs"] == [row]
+    # Neither punctuation nor a source's exact foreign-language/name spelling
+    # creates a parser bullet, a new claim or an extra source reference.
+    assert sections[0]["paragraphs"][0]["text"].splitlines() == text.splitlines()
+
+
+def test_resumed_legacy_reservation_uses_current_prompt_without_rewriting_history_or_resubmitting(tmp_path):
+    job = reserve(tmp_path)
+    state = service.load(tmp_path)
+    state["jobs"][job["id"]]["config"]["prompt_version"] = "company-deep-report-v1"
+    service._save(tmp_path, state)
+    client = Client()
+    started = service.submit(tmp_path, job["id"], client.factory)
+    assert len(client.starts) == 1
+    assert client.configurations[0]["prompt_version"] == "company-deep-report-v2"
+    assert f"Editorial standard {service.EDITORIAL_STANDARD_VERSION}:" in client.starts[0]
+    assert started["config"]["prompt_version"] == "company-deep-report-v1"
+    saved = (tmp_path / service.FILENAME).read_bytes()
+    again = service.submit(tmp_path, job["id"], client.factory)
+    assert again["tracks"][0]["provider_id"] == started["tracks"][0]["provider_id"]
+    assert len(client.starts) == 1
+    assert (tmp_path / service.FILENAME).read_bytes() == saved
+
+
+def test_synthesis_keeps_valid_source_precision_ranges_and_rejects_a_mismatched_first_bound():
+    payload = json.loads(synthesis_result()["text"])
+    events = [
+        ("May 25–26, 2022", "2022-05-25"),
+        ("June–August 2026", "2026-06"),
+        ("2017–2018", "2017"),
+        ("Fall 2014", "2014"),
+    ]
+    payload["timeline"] = [{"date_label": label, "sort_date": key, "title": "Dated company disclosure",
+                             "text": "The cited disclosure describes this period.", "source_urls": [SOURCE], "kind": "announced"}
+                            for label, key in events]
+    bad = {**payload["timeline"][0], "sort_date": "2022-05-26"}
+    payload["timeline"].append(bad)
+    summary, timeline, flags = service.parse_synthesis(json.dumps(payload), result()["citations"])
+    assert summary
+    assert [(row["date_label"], row["sort_date"]) for row in timeline] == sorted(events, key=lambda row: row[1])
+    assert all(row["source_urls"] == [SOURCE] and row["kind"] == "announced" for row in timeline)
+    assert len(flags) == 1 and "1 summary or timeline entries" in flags[0]
+
+
+def test_timeline_keeps_us_numeric_compatibility_without_accepting_zero_date_components():
+    assert service._timeline_date("11/13/2025", "2025-11-13")
+    assert not service._timeline_date("2025-00", "2025-00")
+    assert not service._timeline_date("2025-01-00", "2025-01-00")
 
 
 def test_synthesis_missing_summary_and_unusable_dates_are_partial():

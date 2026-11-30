@@ -137,7 +137,7 @@ def test_compact_comparable_findings_use_cards_without_losing_any_statement():
 def test_parallel_card_facts_use_bullets_and_preserve_negative_values():
     url = "https://registry.example.org/record"
     rows = [
-        {"text": "Ownership: JW: 50%; Expoberries: 50%; Operating subsidiary: 100%", "source_urls": [url]},
+        {"text": "Ownership: Parent: 50%\nAssociate: 50%\nOperating subsidiary: 100%", "source_urls": [url]},
         {"text": "Transactions: Loan payment: -$475,731\nSeparate loan: $54,105", "source_urls": [url]},
     ]
     job = {"company": {"name": "Example Nursery"}, "status": "partial", "created_at": "2026-11-30",
@@ -145,7 +145,7 @@ def test_parallel_card_facts_use_bullets_and_preserve_negative_values():
     result = layout.render(job)
     document = html.fromstring(result["html"].decode())
     points = document.get_element_by_id("chapter-1").xpath('.//ul[@class="card-points"]/li')
-    assert [point.text_content() for point in points] == ["JW: 50%", "Expoberries: 50%", "Operating subsidiary: 100%", "Loan payment: -$475,731", "Separate loan: $54,105"]
+    assert [point.text_content() for point in points] == ["Parent: 50%", "Associate: 50%", "Operating subsidiary: 100%", "Loan payment: -$475,731", "Separate loan: $54,105"]
     reader = PdfReader(BytesIO(result["pdf"]))
     text = " ".join(page.extract_text() for page in reader.pages)
     assert "-$475,731" in text and "$54,105" in text and "100%" in text

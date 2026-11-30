@@ -14,6 +14,23 @@ titles and explicitly quoted foreign-language excerpts. The company research
 generator follows the supplied NE17 typography and accent palette, adapted to
 this information hierarchy rather than copying its newsletter content.
 
+Company briefs use concise, natural American English. A bullet is one coherent
+fact or a clearly labeled value; linked clauses and quoted captions stay
+together. In generated report text, only an explicit newline requests a new
+card bullet. A semicolon remains part of its sentence. Attribute each dated
+ownership interest to its holder and use “as of” for the reporting date. Prefer
+plain terms such as “rights holder” and “variety names” in general prose while
+retaining precise legal terminology in records and tables.
+
+Visible date ranges follow U.S. usage, such as May 25–26, 2022 or June–August
+2026. Use “Fall” in authored prose. Retain the source's year, month or day
+precision, distinguish an event date from its publication date, and keep plans
+and allegations clearly attributed. Useful original-language captions may
+accompany natural English translations labeled as translations. Preserve
+proper names, source titles, legal identifiers and direct quotations; do not
+change them to enforce a prose spelling preference. Authored labels such as
+“Application 135” contain a space before the identifier.
+
 ## Standard variety profile
 
 Start with [the variety and commercial profile template](templates/variety-commercial-profile.md). Use four pages when the available material supports that length; add pages when useful detail would otherwise be lost.
