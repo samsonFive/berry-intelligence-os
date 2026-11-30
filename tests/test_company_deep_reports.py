@@ -295,6 +295,7 @@ def test_prompts_use_american_english_month_first_dates_and_compact_findings(tmp
         assert "American English" in text and "MM/DD/YYYY" in text
         assert "November 13, 2025" in text
         assert "Label: statement" in text and "repeated introductions" in text
+        assert "semicolons or JSON-escaped newlines; one fact per item" in text
         assert "rather than omit them to meet a word target" in text
     assert service._timeline_date("November 13, 2025", "2025-11-13")
     assert service._timeline_date("November 2025", "2025-11")
