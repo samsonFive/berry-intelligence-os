@@ -14,7 +14,7 @@ import re
 from collections import deque
 from dataclasses import dataclass, field
 from functools import lru_cache
-from app.services.presentation_memo import ByteMemo
+from app.services.presentation_memo import ByteMemo, json_call_memo
 from typing import Any
 
 from app.services.deterministic_tagging import BERRY_TERMS, matchers_from_entities
@@ -437,6 +437,30 @@ def attribute_draft(
         "mentions": mentions,
         "hits": hits,
     }
+
+
+@json_call_memo
+def _reader_attribution(record, entity_items, source_items):
+    # JSON memo keys sort dictionary fields. Ordered item tuples retain the
+    # inventory order used for primary-subject ties and suggested-hit ordering.
+    return attribute_draft(record, dict(entity_items), sources=dict(source_items))
+
+
+def reader_attribution(record, entities, *, sources=None):
+    """Reuse exact-input legacy matching for the Reader, never a rendered page.
+
+    Callers still load current repository/source projections on every request.
+    Any record, name, alias, visibility projection or active-source edit changes the
+    key; the existing bounded memo gives each caller an independent result.
+    """
+    if isinstance(record.get("_pending_attribution"), dict):
+        return attribute_draft(record, entities, sources=sources)
+    # The legacy calculation reads only this source's newsroom identity. Keep
+    # the complete current row, including ordered linked IDs, without hashing
+    # unrelated source inventories for every Reader request.
+    source_id = str(record.get("source_id") or "")
+    source_items = ((source_id, sources[source_id]),) if sources and source_id in sources else ()
+    return _reader_attribution(record, tuple(entities.items()), source_items)
 
 
 def watch_match_quality(

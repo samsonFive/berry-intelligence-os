@@ -7467,7 +7467,11 @@ def _intelligence_page_context(
         values = {} if record.get("status") == "published" else _default_review_values(record)
     reviewer = _default_reader_reviewer(request, values)
     values = {**values, "reviewer": reviewer}
-    attribution = attribute_draft(record, entities, sources=source_index)
+    if overlay:
+        from app.services.draft_attribution import reader_attribution
+        attribution = reader_attribution(record, entities, sources=source_index)
+    else:
+        attribution = attribute_draft(record, entities, sources=source_index)
     if record.get("status") != "published":
         values = _overlay_attribution_companies(values, {"primary_subject": attribution.get("primary"), "title_companies": [
             hit for hit in (attribution.get("suggested") or []) if hit.get("entity_type") == "company" and hit.get("location") == "title"

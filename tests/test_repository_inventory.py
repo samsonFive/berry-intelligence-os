@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
 
 from app.repositories.base import StorageError
-from app.repositories.json.base import JsonRecordRepository
+from app.repositories.json.base import JsonRecordRepository, _inventory_path_key
 from app.repositories.json.entities import EntityRepository
 
 
@@ -22,6 +22,26 @@ def reference(folder: Path):
     paths = sorted(folder.rglob("*.json"))
     signature = tuple((str(path), path.stat().st_mtime_ns, path.stat().st_size) for path in paths)
     return paths, signature
+
+
+@pytest.mark.parametrize("path_type,root", [
+    (PureWindowsPath, "C:/records"),
+    (PurePosixPath, "/records"),
+])
+def test_prepared_inventory_sort_preserves_native_component_order_and_stable_ties(path_type, root):
+    # Common anchors match a real repository inventory. Nested-prefix ordering,
+    # case ties, and Unicode casing must retain pathlib's actual semantics.
+    names = ("a/file.json", "a-thing.json", "a/file/deeper.json", "A/FiLe.json",
+             "İ.json", "i\u0307.json", "ẞ.json", "ß.json", "K.json", "k.json",
+             "Z.json", "a.json", "é.json", "e\u0301.json", "a/FILE.json")
+    paths = [path_type(root) / name for name in names]
+    expected = sorted(paths)
+    actual = sorted(paths, key=_inventory_path_key)
+    # Path equality on Windows would hide reordered case-equivalent entries.
+    assert [str(path) for path in actual] == [str(path) for path in expected]
+    assert [str(path) for path in sorted(reversed(paths), key=_inventory_path_key)] == [
+        str(path) for path in sorted(reversed(paths))
+    ]
 
 
 def test_inventory_matches_pathlib_order_hidden_nested_and_platform_extension_case(tmp_path: Path):
