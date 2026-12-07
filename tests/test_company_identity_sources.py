@@ -62,6 +62,31 @@ def test_digest_subscription_survives_alias_resolution_without_resubscribing():
     assert (record, state) == before
 
 
+def test_operator_confirmed_planasa_identity_keeps_sources_lists_and_profile_edits():
+    from pathlib import Path
+    from app.services import company_directory
+    from app.services.entity_identity import load_identity_redirects
+    root = Path(__file__).resolve().parents[1]
+    survivor = json.loads((root / "data/entities/companies/company-planasa.json").read_text(encoding="utf-8"))
+    old_id = "company-plantas-de-navarra"
+    old = {"id": old_id, "name": "Plantas de Navarra", "entity_type": "company", "status": "unverified", "berry_ids": ["berry-raspberry"]}
+    entities = {survivor["id"]: survivor, old_id: old}
+    decisions = load_identity_redirects(root / "data")
+    record = source(entity_ids=[old_id, survivor["id"]])
+    state = {"entity_favorites": {old_id: True}, "company_lists": {"list-breeders": {"name": "Breeders", "company_ids": [old_id]}}}
+    profiles = {old_id: {"revision": 3, "website": "https://saved-profile.example.org", "people": {"person-saved": {"name": "Saved contact"}}}}
+    before = deepcopy((record, state, profiles, entities))
+    rows = company_directory.catalog(entities, profiles=profiles, state=state, redirects=decisions)
+    assert old_id not in rows and rows[survivor["id"]]["favorite"]
+    assert rows[survivor["id"]]["website"] == "https://saved-profile.example.org"
+    assert [group["id"] for group in rows[survivor["id"]]["lists"]] == ["list-breeders"]
+    assert [chip["id"] for chip in feed_first.present_entities(record, entities, state, redirects=decisions)] == [survivor["id"]]
+    model = news_workspace.model(records={record["id"]: record}, entities=entities, relationships=[], facts=[], state=state,
+        params={"company": survivor["id"], "list": "list-breeders"}, redirects=decisions, now=datetime(2026, 12, 7, tzinfo=UTC))
+    assert model["matching_ids"] == [record["id"]]
+    assert (record, state, profiles, entities) == before
+
+
 @pytest.mark.parametrize("excluded_id", [OLD, CURRENT])
 def test_redirects_never_restore_explicitly_excluded_associations(excluded_id):
     record = source(association_corrections=[{"field": "entity_ids", "entity_id": excluded_id, "action": "exclude"}])

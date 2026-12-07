@@ -1,6 +1,14 @@
 {
   "redirects": [
     {
+      "retired_id": "company-plantas-de-navarra",
+      "surviving_id": "company-planasa",
+      "state": "confirmed_duplicate",
+      "decided_on": "2026-12-07",
+      "reason": "The operator explicitly confirmed that Plantas de Navarra and Planasa's Plantas de Navarra, S.A. record are the same company. Use the established Planasa identity through read projections while retaining the original entity, sources and private state.",
+      "aliases": ["Plantas de Navarra"]
+    },
+    {
       "retired_id": "company-planasa-2",
       "surviving_id": "company-planasa",
       "state": "confirmed_duplicate",

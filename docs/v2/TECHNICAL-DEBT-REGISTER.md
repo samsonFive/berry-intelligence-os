@@ -2,7 +2,7 @@
 
 Audit: [Company profiles and directory identity](../audits/COMPANY-PROFILE-IDENTITY-AUDIT-2026-12-07.md), observed against the live site and retained canonical source `2d577928`. No production identity or state changes were made. The 346 live organization rows and 274 source-derived rows are different scopes, not duplicate counts.
 
-Implementation follow-up: [company identity and profile consolidation](COMPANY-PROFILE-CONSOLIDATION-2026-12-07.md) adds explicit seed reconciliation, alias-aware source/private-state reads and writes, one primary profile, linked organization context and relationship/logo preservation. The entries below remain open for current-head CI, fresh runtime configuration/state preservation and live acceptance. The additional runtime Planasa identity is held pending its server-side evidence review; no raw private snapshot is required to leave the server.
+Implementation follow-up: [company identity and profile consolidation](COMPANY-PROFILE-CONSOLIDATION-2026-12-07.md) adds explicit seed reconciliation, alias-aware source/private-state reads and writes, one primary profile, linked organization context and relationship/logo preservation. The entries below remain open for current-head CI, fresh runtime configuration/state preservation and live acceptance. Following server-side inventory, the operator confirmed the additional runtime Plantas de Navarra identity as Planasa; its explicit redirect retains all raw records. No raw private snapshot is required to leave the server.
 
 ### TD-COMPANY-IDENTITY-001 — inconsistent identity resolution in the combined directory
 

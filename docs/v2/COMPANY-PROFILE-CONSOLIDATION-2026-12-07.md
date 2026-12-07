@@ -36,7 +36,7 @@ The code uses two explicit configuration files:
 
 The release owner must reconcile these settings onto the live runtime, preserving existing entries and all data/inbox mounts. A code image by itself does not prove that runtime configuration advanced. Back up and compare protected data/account/database state; retain current and previous recovery sets. Do not copy local test/preview inboxes to production.
 
-The additional live `company-plantas-de-navarra` identity remains outside the retained source corpus. Its public identity evidence and private reference footprint require a server-side review before adding a new decision. Keep raw profiles/lists/contact data on the server; a body-free technical receipt is sufficient for release coordination. The absence of a broad snapshot is not permission for a destructive merge. Physical merging is unnecessary for the implemented redirect/read-projection cleanup.
+The additional live `company-plantas-de-navarra` identity is outside the retained source corpus. After a server-side reference inventory, the operator explicitly confirmed on December 7 that it is the same company as Planasa and directed use of Planasa. The explicit redirect now resolves that identity to `company-planasa`. Keep all original entity/source/private records in place; physical merging is unnecessary. Raw profiles/lists/contact data stay on the server, with body-free technical receipts for release coordination.
 
 ## Verification
 

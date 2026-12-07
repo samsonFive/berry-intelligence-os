@@ -6,8 +6,9 @@ saved state. The current tabbed profile retains analysis, sources, history and
 pending work; distinct brands/programs have supported relationship links. Raw
 sources, lists, contacts, location annotations, profile/logo revisions and alert
 identities remain preserved. Runtime configuration reconciliation and live
-acceptance stay with the release owner; the additional live Plantas de Navarra
-identity remains held. See [the implementation contract](docs/v2/COMPANY-PROFILE-CONSOLIDATION-2026-12-07.md)
+acceptance stay with the release owner. The operator has confirmed the additional
+live Plantas de Navarra identity as Planasa; its explicit redirect preserves all
+raw records. See [the implementation contract](docs/v2/COMPANY-PROFILE-CONSOLIDATION-2026-12-07.md)
 and [PR #598](https://github.com/samsonFive/berry-intelligence-os/pull/598).
 
 **Cultivar planting evidence integration (15 November 2026):** The final regional
