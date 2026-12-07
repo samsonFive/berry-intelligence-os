@@ -314,11 +314,16 @@ def test_company_page_shows_recent_competitive_moves(monkeypatch) -> None:
     )
     board = compose_moves_board(rows)
     monkeypatch.setattr("app.services.competitive_moves.board.compose_moves_board", lambda inbox_dir=None, developments=None: board)
+    monkeypatch.setattr("app.main.compose_moves_board", lambda inbox_dir=None, developments=None: board)
     page = TestClient(app).get("/entities/company/company-planasa?view=legacy")
     assert page.status_code == 200
-    assert "Recent competitive moves" in page.text
-    assert "LIVE / UNREVIEWED MOVE" in page.text
-    assert "Hans Liekens" in page.text
+    assert 'href="/moves/company-planasa"' in page.text
+    assert "live / unreviewed" in page.text
+    moves = TestClient(app).get("/moves/company-planasa")
+    assert moves.status_code == 200
+    assert "Hans Liekens" in moves.text
+    assert "live / unreviewed move" in moves.text.casefold()
+    assert "https://italianberry.it/planasa-hans" in moves.text
 
 
 def test_investment_marketplace_is_not_an_acquisition() -> None:

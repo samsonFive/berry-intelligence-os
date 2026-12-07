@@ -64,3 +64,16 @@ def test_saved_deep_reports_and_jobs_keep_original_company_ids(monkeypatch, tmp_
     model = routes.company_reports(request("/companies/" + CURRENT + "/reports"), CURRENT)
     assert [job["id"] for job in model["jobs"]] == ["job-new", "job-old"]
     assert model["finished_reports"] == reports and (jobs, reports) == before
+
+
+def test_active_deep_report_under_former_id_is_reused_without_rewrite_or_duplicate_run(monkeypatch, tmp_path):
+    from app.services import company_deep_reports as research
+    entities = {**ENTITIES, OLD: {"id": OLD, "entity_type": "company", "name": "Former Nursery"}}
+    monkeypatch.setattr(research.directory, "catalog", lambda entities, **kwargs: entities)
+    job, created = research.reserve(tmp_path, entities, OLD, "original-request-token", redirects=[])
+    assert created and job["company"]["id"] == OLD
+    original = {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob("*.json")}
+    for token in ("original-request-token", "new-request-token"):
+        retained, created = research.reserve(tmp_path, entities, CURRENT, token, redirects=REDIRECTS)
+        assert not created and retained["id"] == job["id"] and retained["company"]["id"] == OLD
+    assert {p.relative_to(tmp_path): p.read_bytes() for p in tmp_path.rglob("*.json")} == original

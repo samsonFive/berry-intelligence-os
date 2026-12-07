@@ -89,6 +89,24 @@ def test_roster_projection_keeps_all_exact_names_after_shared_identity():
     assert official_host_map([first, separate]) == official_host_map([separate, first]) == {}
 
 
+def test_reviewed_fnm_seed_identity_keeps_candidate_provenance():
+    from app.runtime_config import resolve_data_dir
+    from app.services.entity_identity import load_identity_redirects
+    from app.services.seed_roster import reconcile_row
+    entity = json.loads((resolve_data_dir() / "entities/companies/company-fresas-nuevos-materiales.json").read_text(encoding="utf-8"))
+    seed_bytes = default_seed_path().read_bytes()
+    raw = next(row for row in json.loads(seed_bytes) if row["entity_id"] == "ORG-0027")
+    reconciled = reconcile_row(repair_row(raw), by_name={}, by_host={}, redirects=load_identity_redirects(resolve_data_dir()), existing_ids={entity["id"]})
+    assert reconciled["id"] == entity["id"]
+    assert reconciled["verification_status"] == "candidate-review" and reconciled["status"] == "unverified"
+    roster = build_roster([entity])
+    imported = next(row for row in roster if row.get("seed_id") == "ORG-0027")
+    assert imported["id"] == "company-fresas-nuevos-materiales"
+    assert imported["identity_match"] == "explicit_decision"
+    assert "Fresas Nuevos Materiales (FNM)" in imported["aliases"]
+    assert default_seed_path().read_bytes() == seed_bytes
+
+
 def test_default_seed_path_uses_repository_data_without_runtime(monkeypatch):
     monkeypatch.delenv("BIOS_RUNTIME_DIR", raising=False)
     monkeypatch.delenv("BIOS_DATA_DIR", raising=False)

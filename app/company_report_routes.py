@@ -92,7 +92,7 @@ async def company_report_start(request: Request, entity_id: str, background_task
         raise HTTPException(503, notice)
     form = await request.form()
     try:
-        job, created = research.reserve(main.INBOX_DIR, entities, entity_id, str(form.get("token") or ""))
+        job, created = research.reserve(main.INBOX_DIR, entities, entity_id, str(form.get("token") or ""), redirects=main.identity_redirects())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if created:

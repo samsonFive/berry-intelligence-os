@@ -15,6 +15,7 @@ from app.services.feed_first_reader import is_public_http_url
 from app.services.company_identity import explicit_mapping
 from app.services.company_identity_context import configured_redirects
 from app.services.entity_identity import canonical_entity_id
+from app.services.company_source_scope import links as company_source_links
 
 
 def public_source_url(value):
@@ -62,9 +63,16 @@ def supporting_sources(entity_id, records, relationships, facts=(), *, entities=
                for key in rel.get("evidence_ids", [])}
     support.update(key for fact in facts if fact.get("status") == "active" and entity_id in map(resolve, fact.get("entity_ids") or [])
                    for key in fact.get("evidence_ids", []))
+    mapping = explicit_mapping(entities, configured_redirects(redirects))
+    def linked_source(row):
+        # Fact/relationship lineage also supplies a recorded association. Add
+        # it only to this matching projection, so the shared exclusion rule
+        # can still block a correction against either identity spelling.
+        scoped = {**row, "entity_ids": [*(row.get("entity_ids") or []), entity_id]} if row.get("id") in support else row
+        linked, _ = company_source_links(scoped, [], entities=entities or {}, redirects=mapping)
+        return entity_id in linked
     fields = ("id", "title", "status", "summary", "published_date", "source_name", "source_url", "entity_ids", "company_ids", "geography_ids")
-    return sorted([{key: row[key] for key in fields if key in row} for row in records if row.get("id") in support
-                   or entity_id in map(resolve, row.get("entity_ids") or []) or entity_id in map(resolve, row.get("company_ids") or [])],
+    return sorted([{key: row[key] for key in fields if key in row} for row in records if linked_source(row)],
                   key=lambda row: (row.get("published_date") or "", row.get("id") or ""), reverse=True)
 
 
@@ -148,7 +156,15 @@ def catalog(entities, relationships, records, private=None, *, redirects=None):
     return result
 
 
-def scoped(rows, query, relationships, state, *, kind, company="", list_id="", tier="", favorites="", status="", activity="", entity_id="", as_of=""):
+def scoped(rows, query, relationships, state, *, kind, company="", list_id="", tier="", favorites="", status="", activity="", entity_id="", as_of="", entities=None, redirects=None):
+    from app.services.company_identity import project_state
+    from app.services.company_directory import matches_marks
+    mapping = explicit_mapping(entities, configured_redirects(redirects))
+    resolve = lambda value: canonical_entity_id(str(value or ""), entities=entities, redirects=mapping)
+    state = project_state(state, entities=entities, redirects=mapping)
+    company = resolve(company) if company else ""
+    if entity_id and kind == "company":
+        entity_id = resolve(entity_id)
     scope = set()
     for key in query.geography_ids:
         scope.update(resolve_geography_scope(key, relationships=relationships).all_ids)
@@ -170,15 +186,13 @@ def scoped(rows, query, relationships, state, *, kind, company="", list_id="", t
         if status and row["status"] != status or activity and row["activity"] != activity:
             continue
         # Company scope on varieties uses actual stored roles, never photo associations.
-        actors = {row["entity_id"]} if kind == "company" else {
-            rel["subject_id"] for rel in relationships if rel.get("object_id") == row["entity_id"]
+        actors = {resolve(row["entity_id"])} if kind == "company" else {
+            resolve(rel["subject_id"]) for rel in relationships if rel.get("object_id") == row["entity_id"]
             and rel.get("predicate") in {"owns", "develops", "licenses", "grows", "trials", "markets", "distributes"}
             and rel.get("status") == "active"}
-        if company and company not in actors or group and not actors.intersection(group.get("company_ids", [])):
+        if company and company not in actors:
             continue
-        if tier and not any((state.get("entity_tiers", {}).get(key) or "untiered") == tier for key in actors):
-            continue
-        if favorites == "1" and not any((state.get("entity_favorites") or {}).get(key) for key in actors):
+        if not matches_marks(actors, state, favorites=favorites, tier=tier, list_id=list_id):
             continue
         result.append(row)
     return sorted(result, key=lambda row: (row["name"].casefold(), row["country"].casefold(), row["id"]))
@@ -248,12 +262,11 @@ def edit(inbox_dir, *, payload, entities, relationships, records, facts=(), revi
         if fact and not source_id:
             source_id = next((key for key in fact.get("evidence_ids", []) if any(r.get("id") == key for r in records)), "")
         linked = next((r for r in records if r.get("id") == source_id), None) if source_id else None
-        relationship_sources = {eid for rel in relationships if resolve(rel.get("subject_id")) == entity_id for eid in rel.get("evidence_ids", [])}
         if fact:
             if source_id and source_id not in fact.get("evidence_ids", []):
                 raise ValueError("Supporting source must belong to the selected statement")
-            relationship_sources.update(fact.get("evidence_ids", []))
-        if source_id and (not linked or entity_id not in map(resolve, linked.get("entity_ids") or []) and entity_id not in map(resolve, linked.get("company_ids") or []) and source_id not in relationship_sources):
+        allowed_sources = {source["id"] for source in supporting_sources(entity_id, records, relationships, facts, entities=entities, redirects=redirects)}
+        if source_id and source_id not in allowed_sources:
             raise ValueError("Choose a source linked to this profile")
         source_url = str(payload.get("source_url") or "").strip()
         if source_url and public_source_url(source_url) != source_url:

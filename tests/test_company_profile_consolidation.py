@@ -24,9 +24,11 @@ def test_profile_preserves_typed_records_and_provenance_across_explicit_aliases(
         {"id": "reviewed", "title": "Reviewed launch", "status": "published", "source_type": "company_press_release",
          "entity_ids": ["company-old"], "published_date": "2026-10-01", "source_name": "Company newsroom"},
         {"id": "candidate", "title": "Unreviewed interview", "status": "unreviewed", "source_type": "industry_podcast",
-         "company_ids": ["company-old"], "published_date": "2026-11-01"},
+         "company_ids": ["company-old"], "published_date": "2026-11-01", "confidence": "low", "record_type": "publication_draft"},
         {"id": "excluded", "title": "Excluded association", "status": "published", "entity_ids": ["company-old"],
          "association_corrections": [{"field": "entity_ids", "entity_id": "company-old", "action": "exclude"}]},
+        *[{"id": state, "status": state, "entity_ids": ["company-old"]} for state in ["archived", "rejected"]],
+        {"id": "review-rejected", "status": "published", "review_state": "rejected", "entity_ids": ["company-old"]},
     ]
     relationships = [{"id": "rel-1", "subject_id": "company-old", "object_id": "brand-related", "predicate": "markets",
                       "status": "historical", "confidence": "low", "evidence_ids": ["reviewed"]},
@@ -45,7 +47,14 @@ def test_profile_preserves_typed_records_and_provenance_across_explicit_aliases(
     assert model["sources"][1]["review_label"] == "Human reviewed"
     timeline = [*model["timeline"]["dated"], *model["timeline"]["undated"]]
     assert any(row["id"] == "reviewed" for row in timeline)
-    assert not any(row["id"] == "candidate" for row in timeline)
+    candidate = next(row for row in timeline if row["id"] == "candidate")
+    assert candidate["source_review_label"] == "Unreviewed" and candidate["source_status"] == "unreviewed"
+    assert candidate["source_confidence"] == "low" and candidate["trust_label"] == "Unreviewed"
+    assert candidate["source_record_type"] == "publication_draft"
+    assert candidate["date"] == "2026-11-01" and candidate["date_basis"] == "published_date"
+    assert candidate["reader_href"] == "/intelligence/candidate" and candidate["evidence_href"] == "/intelligence/candidate"
+    assert {row["id"] for row in timeline}.isdisjoint({"excluded", "archived", "rejected", "review-rejected"})
+    assert candidate["derived_items"][0]["relationship_status"] == "disputed"
     assert model["facts"][0]["classification"] == "claim"
     assert model["facts"][0]["status"] == "disputed"
     assert model["signals"][0]["status"] == "proposed"
@@ -104,12 +113,26 @@ def test_intelligence_template_exposes_stored_analysis_and_true_review_labels():
     assert "Existing competitive analysis" in html and "AI proposed" in html
     assert "No approved competitive assessment" not in html
     assert "industry podcast" in html and "Unreviewed" in html
-    assert 'href="/reader?item=private"' in html and 'data-open-reader' in html
+    assert 'href="/intelligence/private"' in html and 'data-open-reader' in html
     assert "?view=legacy" not in html and "?view=dossier" not in html
     assert "Retained review candidate" in html and "Untrusted candidate" in html
     assert "/signals/candidates/candidate-confirmed?return_to=" in html
     assert 'data-item-id="candidate-source"' in html
     assert 'href="/moves/company-new"' in html and "live / unreviewed" in html
+    history = main.templates.env.get_template("_intelligence_timeline.html").render(
+        intelligence_timeline=model["timeline"], entity=ENTITIES["company-new"], berries={}, static_build=False)
+    assert "Sources include unreviewed material" in history
+    assert "existing trusted Evidence" not in history and "Real trusted intelligence" not in history
+    assert 'href="/intelligence/private"' in history and 'href="/evidence/private"' not in history
+    assert "Unreviewed" in history and "Undated" in history
+    from app.queries.timeline import entity_intelligence_timeline
+    legacy = entity_intelligence_timeline(entity_id="company-new", entities=ENTITIES,
+        linked_evidence=[{"id": "legacy-source", "title": "Reviewed archive", "status": "published", "entity_ids": ["company-new"]}],
+        entity_facts=[], entity_relationships=[], entity_signals=[], entity_assessments=[], evidence_idx={})
+    legacy_html = main.templates.env.get_template("_intelligence_timeline.html").render(
+        intelligence_timeline=legacy, entity=ENTITIES["company-new"], berries={}, static_build=False)
+    assert "existing trusted Evidence" in legacy_html and "Real trusted intelligence" in legacy_html
+    assert 'class="v2-mark v2-mark-trusted">Evidence' in legacy_html
 
 
 def test_profile_conflict_choices_remain_inspectable_before_resolution():

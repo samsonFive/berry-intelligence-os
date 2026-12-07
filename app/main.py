@@ -4036,6 +4036,7 @@ def _feed_first_company_response(request: Request, entity_id: str) -> HTMLRespon
             sources=list(inventory.values()), facts=facts, relationships=relationships,
             signals=all_signals(), assessments=all_assessments(),
             recommendations=all_recommendations(), strategic_questions=load_strategic_questions(),
+            berry_labels=BERRIES,
         )
         if AUTHORING_MODE:
             review_work = build_profile_review_work(
@@ -4072,6 +4073,7 @@ def _feed_first_company_response(request: Request, entity_id: str) -> HTMLRespon
             "social_channels": (seed or {}).get("social_channels") or [],
             "related_entities": (seed or {}).get("related_entities") or [],
             "growing_profile": growing_profile,
+            "company_berry_portfolio": company_berry_portfolio(trusted or {"berry_ids": ["berry-" + str(crop) for crop in (seed or {}).get("crops") or []]}),
             "dossier": dossier,
             "company_intelligence": intelligence,
             "company_review_work": review_work,

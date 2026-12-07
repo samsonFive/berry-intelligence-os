@@ -104,9 +104,16 @@ def test_shared_navigation_consolidates_questions_and_monitoring() -> None:
 
 
 def test_company_profile_watch_control_is_watchlist_not_monitoring_queue() -> None:
+    from lxml import html
+
     page = TestClient(app).get("/entities/company/company-planasa?view=legacy")
     assert page.status_code == 200
-    assert "Add to watchlist" in page.text or "Remove from watchlist" in page.text
+    assert str(page.url).endswith("/entities/company/company-planasa?tab=intelligence")
+    form = html.fromstring(page.text).xpath('//form[@action="/watches/toggle"]')[0]
+    assert form.get("method") == "post" and form.xpath('.//button')
+    assert form.xpath('.//input[@name="watch_type" and @value="company"]')
+    assert form.xpath('.//input[@name="object_id" and @value="company-planasa"]')
+    assert form.xpath('.//input[@name="action"]/@value')[0] in {"add", "remove"}
     assert 'href="/queues/monitoring">Watch<' not in page.text
     assert 'href="/queues/monitoring">Watches<' not in page.text
 

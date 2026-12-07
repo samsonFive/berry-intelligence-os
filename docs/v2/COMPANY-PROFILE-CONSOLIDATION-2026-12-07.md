@@ -6,11 +6,13 @@ Implemented candidate for the December 7 company-directory audit. Production sta
 
 Companies have one primary tabbed profile. Older dossier/catalog links converge on Intelligence, with existing analysis, typed facts/claims, source inventory, history and pending review work still reachable. The previous directory converges on the current directory. Detailed Portfolio remains a scoped task linked from Varieties; Compare, moves and reports keep their existing functions.
 
-Confirmed identity decisions apply before directory composition, news chips, company scope, personal Digest, saved-report discovery and new publication associations. The seed identities for Mountain Blue Orchards, Global Plant Genetics and CIV explicitly resolve to their established canonical companies. Exact original names and roster aliases remain searchable. Ambiguous names and shared websites remain review candidates rather than first-match joins.
+Confirmed identity decisions apply before directory composition, news chips, company scope, personal Digest, saved-report discovery and new publication associations. The seed identities for Mountain Blue Orchards, Global Plant Genetics, CIV and FNM explicitly resolve to their established canonical companies. Exact original names and roster aliases remain searchable. Ambiguous names and shared websites remain review candidates rather than first-match joins.
 
 Companies, brands and breeding programs retain distinct identities. Directory/profile relationship labels show direction, recorded status and their stated basis/source. The UF strawberry seed program and BerryWorld Plus are presented as programs with explicit related-organization context. Three research/cultivar classification holds remain searchable as research references rather than organization cards. No source/import entity file was deleted or rewritten to accomplish this.
 
 The profile uses the familiar trading name where explicitly configured; legal names and aliases remain available in Profile & links. The header prioritizes news and reports, with tracking controls under Follow & organize. Intelligence uses section navigation and source-linked reading rows instead of competing profile versions.
+
+The retained-source directory projection has 269 visible organizations and three retained research-only references after these decisions. This is not the live runtime census. Legacy section bookmarks select equivalent current tabs/anchors while preserving query context. Company History includes eligible unreviewed sources with their original types, review/confidence metadata and shared Reader destinations; review flags do not gate this default history.
 
 ## Preservation contract
 

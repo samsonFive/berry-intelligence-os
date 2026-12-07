@@ -197,7 +197,8 @@ class ReviewPublishService:
                 return PublishResult(schema_errors=["Keep catalog source review scoped to its checked variety name and berry."])
         # --- entity match-or-create -----------------------------------
         entities_idx = {e["id"]: e for e in self._repos.entities.list() if e.get("id")}
-        redirects = explicit_mapping(entities_idx, configured_redirects(self._identity_redirects))
+        decisions = configured_redirects(self._identity_redirects)
+        redirects = explicit_mapping(entities_idx, decisions)
         existing_ids = set(entities_idx) | set(redirects)
         entity_ids: list[str] = []
         new_entity_ids: set[str] = set()
@@ -220,6 +221,15 @@ class ReviewPublishService:
                 survivor = matching_by_id[survivor_id]
                 survivor["aliases"] = list(dict.fromkeys([*(survivor.get("aliases") or []),
                     *[label for label in [old.get("name"), *(old.get("aliases") or [])] if label and label != survivor.get("name")]]))
+        # Seed IDs need not have entity files. Their reviewed decision aliases
+        # are still identity labels, so publishing them must reuse the survivor.
+        for decision in decisions if isinstance(decisions, list) else []:
+            survivor_id = canonical_entity_id(str(decision.get("surviving_id") or ""), entities=entities_idx, redirects=redirects)
+            survivor = matching_by_id.get(survivor_id)
+            labels = decision.get("aliases") or []
+            if survivor is not None and isinstance(labels, list):
+                survivor["aliases"] = list(dict.fromkeys([*(survivor.get("aliases") or []),
+                    *[label.strip() for label in labels if isinstance(label, str) and label.strip() and label != survivor.get("name")]]))
 
         for entity_type, names in request.all_entity_names_by_type.items():
             for name in names:

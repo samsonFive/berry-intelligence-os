@@ -228,7 +228,7 @@
             {% if question.answer_state in ['not_yet_researched', 'unknown', 'stale', 'conflicting'] %}
             <button class="bos-btn" type="button" data-launch-gap-research="{{ question.id }}">Research this gap</button>
             {% endif %}
-            <details class="bos-record-details"><summary>Question details</summary><dl class="bos-dossier-dl"><dt>Registry question</dt><dd>{{ question.id }}</dd><dt>Wave</dt><dd>{{ question.wave }}</dd><dt>Section</dt><dd>{{ question.section }}</dd><dt>Priority</dt><dd>{{ question.criticality }}</dd>{% if question.display_answer != question.answer %}<dt>Original profile value</dt><dd>{{ question.answer }}</dd>{% endif %}</dl></details>
+            <details class="bos-record-details"><summary>Question details</summary><dl class="bos-dossier-dl"><dt>Registry question</dt><dd>{{ question.id }}</dd><dt>Wave</dt><dd>{{ question.wave }}</dd><dt>Section</dt><dd>{{ question.section }}</dd><dt>Priority</dt><dd>{{ question.criticality }}</dd></dl></details>
           </article>
           {% endfor %}
         </div>

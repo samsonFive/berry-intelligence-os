@@ -19,7 +19,7 @@ ENTITIES = {"company-one": {"id": "company-one", "name": "Public Company", "enti
 @pytest.fixture(autouse=True)
 def public_catalog(monkeypatch):
     # Keep these lifecycle tests independent of the deployed seed roster.
-    monkeypatch.setattr(service.directory, "catalog", lambda entities: {
+    monkeypatch.setattr(service.directory, "catalog", lambda entities, **kwargs: {
         key: {**row, "website": row.get("attributes", {}).get("website", "")}
         for key, row in entities.items()})
 

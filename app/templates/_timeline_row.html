@@ -1,7 +1,10 @@
 <li class="v2-card v2-timeline-row" data-timeline-row data-kind="{{ row.kind }}" data-date="{{ row.date }}" data-berries="{{ row.berry_ids|join(',') }}">
   <p class="v2-card-kicker">
     <time class="v2-meta" data-pagefind-ignore>{{ row.date|us_date if row.date else "Undated" }}</time>
-    {% if row.kind == 'evidence' %}
+    {% if row.source_review_label is defined %}
+      <span class="v2-mark {{ 'v2-mark-trusted' if row.source_review_label == 'Human reviewed' else 'v2-mark-pending' }}">{{ 'Rights / IP · ' ~ row.kind_label if row.kind == 'rights' else ('Commercial observation' if row.kind == 'commercial' else row.source_record_type|replace('_', ' ')|capitalize) }}</span>
+      <span class="v2-meta">{{ row.source_review_label }}{% if row.source_status %} · {{ row.source_status }}{% endif %}{% if row.source_review_state %} · {{ row.source_review_state|replace('_', ' ') }}{% endif %}{% if row.source_confidence %} · {{ row.source_confidence }} confidence{% endif %}</span>
+    {% elif row.kind == 'evidence' %}
       <span class="v2-mark v2-mark-trusted">Evidence</span>
     {% elif row.kind == 'rights' %}
       <span class="v2-mark v2-mark-trusted">Rights / IP · {{ row.kind_label }}</span>

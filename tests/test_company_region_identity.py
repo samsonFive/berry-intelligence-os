@@ -54,3 +54,60 @@ def test_retired_location_check_remains_visible_and_prevents_duplicate_request(t
     assert reused["id"] == job["id"] and not created
     assert reused["scope"]["entity_id"] == "company-old"
     assert research.views(tmp_path, "company-a", ENTITIES, [], redirects=REDIRECTS)[0]["id"] == job["id"]
+
+
+@pytest.mark.parametrize("excluded_id", ["company-old", "company-a"])
+@pytest.mark.parametrize("field", ["entity_ids", "company_ids"])
+def test_location_source_exclusions_survive_identity_redirects_and_lineage(tmp_path, excluded_id, field):
+    source = {**SOURCE, "association_corrections": [{"field": field, "entity_id": excluded_id, "action": "exclude"}]}
+    relationship = {"id": "relationship", "subject_id": "company-old", "evidence_ids": [SOURCE["id"]]}
+    fact = {"id": "fact", "status": "active", "entity_ids": ["company-old"], "evidence_ids": [SOURCE["id"]]}
+    before = deepcopy(source)
+    assert not map_regions.supporting_sources("company-a", [source], [relationship], [fact], entities=ENTITIES, redirects=REDIRECTS)
+    with pytest.raises(ValueError, match="Choose a source linked"):
+        map_regions.prepare_from_source("company-a", source_id=SOURCE["id"], entities=ENTITIES,
+                                        records=[source], relationships=[relationship], facts=[fact], redirects=REDIRECTS)
+    with pytest.raises(ValueError, match="Choose a source linked"):
+        map_regions.edit(tmp_path, payload={**ENTRY, "id": "", "entity_id": "company-a", "fact_id": fact["id"]},
+                         entities=ENTITIES, relationships=[relationship], records=[source], facts=[fact], redirects=REDIRECTS)
+    assert source == before
+    assert not (tmp_path / map_regions.FILENAME).exists()
+
+
+@pytest.mark.parametrize("lineage", ["relationship", "fact"])
+def test_location_source_keeps_explicit_lineage_without_exclusions(lineage):
+    source = {**SOURCE, "entity_ids": []}
+    relationships = [{"id": "relationship", "subject_id": "company-old", "evidence_ids": [SOURCE["id"]]}] if lineage == "relationship" else []
+    facts = [{"id": "fact", "status": "active", "entity_ids": ["company-old"], "evidence_ids": [SOURCE["id"]]}] if lineage == "fact" else []
+    sources = map_regions.supporting_sources("company-a", [source], relationships, facts, entities=ENTITIES, redirects=REDIRECTS)
+    assert [row["id"] for row in sources] == [SOURCE["id"]]
+
+
+@pytest.mark.parametrize("filters", [{"favorites": "1"}, {"list_id": "saved"}, {"tier": "tier1"},
+                                     {"company": "company-old"}, {"company": "company-a"}])
+def test_map_scope_keeps_saved_marks_and_explicit_company_alias_filters(filters):
+    from app.services.global_explorer import IntelligenceQuery
+    private = {"entries": {ENTRY["id"]: deepcopy(ENTRY)}}
+    state = {"entity_favorites": {"company-old": True}, "entity_tiers": {"company-old": "tier1"},
+             "company_lists": {"saved": {"name": "Saved companies", "company_ids": ["company-old"]}}}
+    before = deepcopy((private, state))
+    rows = map_regions.catalog(ENTITIES, [], [SOURCE], private, redirects=REDIRECTS)
+    scoped = map_regions.scoped(rows, IntelligenceQuery(), [], state, kind="company", entities=ENTITIES, redirects=REDIRECTS, **filters)
+    assert [row["id"] for row in scoped] == [ENTRY["id"]]
+    assert (private, state) == before
+
+
+def test_map_scope_keeps_conflicting_tiers_discoverable_and_alias_variety_roles():
+    from app.services.global_explorer import IntelligenceQuery
+    state = {"entity_tiers": {"company-old": "tier1", "company-a": "tier2"}}
+    before = deepcopy(state)
+    row = {"id": "variety-region", "entity_id": "variety-a", "kind": "variety", "name": "Variety A", "country": "Place",
+           "geography_id": "geography-a", "berry_ids": [], "status": "active", "activity": "Commercial growing"}
+    relationships = [{"subject_id": "company-old", "object_id": "variety-a", "predicate": "develops", "status": "active"}]
+    for tier in ("tier1", "tier2"):
+        scoped = map_regions.scoped([row], IntelligenceQuery(), relationships, state, kind="variety", company="company-a",
+                                   tier=tier, entities=ENTITIES, redirects=REDIRECTS)
+        assert [result["id"] for result in scoped] == ["variety-region"]
+    assert not map_regions.scoped([row], IntelligenceQuery(), relationships, state, kind="variety", company="company-b",
+                                 entities=ENTITIES, redirects=REDIRECTS)
+    assert state == before

@@ -1,4 +1,5 @@
 import os
+from html import unescape
 from datetime import date
 from pathlib import Path
 
@@ -57,10 +58,11 @@ def test_evidence_detail_page_shows_linked_entities() -> None:
 
 def test_public_intelligence_pages_use_compact_bluf_tables() -> None:
     entity_page = client.get("/entities/company/company-costa-group-holdings?view=legacy").text
-    assert "Bottom line" in entity_page
+    assert "Assessments & signals" in unescape(entity_page)
     assert 'class="trust-summary bluf-metrics"' not in entity_page
-    assert 'class="brief-table evidence-link-table"' in entity_page
-    assert "v2-company" in entity_page
+    assert 'id="company-facts"' in entity_page
+    assert 'id="company-sources"' in entity_page
+    assert "data-company-intelligence" in entity_page
 
     for path in ["/recommendations"]:
         text = client.get(path).text
@@ -85,7 +87,7 @@ def test_public_intelligence_pages_use_compact_bluf_tables() -> None:
     assert "Decision test" in signal_page
     assert 'class="brief-table evidence-link-table"' in signal_page
     assert "Published / captured" in signal_page
-    assert "Published / captured" in entity_page
+    assert "Published " in entity_page and "Captured " in entity_page
 
 
 def test_evidence_detail_404_for_unknown_id() -> None:
@@ -99,8 +101,8 @@ def test_company_entity_page_renders() -> None:
     assert response.status_code == 200
     assert "Example Genetics" in response.text
     assert "Example breeder announces" in response.text
-    assert "Latest captured reporting" in response.text
-    assert 'href="/intelligence/ev-sample-variety-launch"' in response.text
+    assert "Captured sources" in response.text
+    assert 'href="/intelligence/ev-sample-variety-launch' in response.text
     assert 'href="/review/ev-sample-variety-launch"' not in response.text
 
 

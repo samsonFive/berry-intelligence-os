@@ -81,8 +81,8 @@ def test_conflicting_retained_tiers_remain_searchable_without_choosing_a_winner(
     assert state["entity_tiers"] == {OLD: "tier1", CURRENT: "tier2"}
 
 
-@pytest.mark.parametrize("retired_file_exists", [False, True])
-def test_real_publish_resolves_selected_retired_id_without_creating_duplicate_or_editing_old_record(tmp_path, retired_file_exists):
+@pytest.mark.parametrize("retired_file_exists,registry_label", [(False, False), (True, False), (False, True)])
+def test_real_publish_resolves_selected_retired_id_without_creating_duplicate_or_editing_old_record(tmp_path, retired_file_exists, registry_label):
     data = tmp_path / "data"
     repos = get_repositories(data, SCHEMAS_DIR)
     survivor = {**ENTITIES[CURRENT], "record_type": "entity", "status": "active", "evidence_ids": [], "fact_ids": [], "relationship_ids": []}
@@ -97,12 +97,12 @@ def test_real_publish_resolves_selected_retired_id_without_creating_duplicate_or
     service = ReviewPublishService(repos, lambda: get_unit_of_work(data, SCHEMAS_DIR, "entities", "facts", "relationships", "evidence"),
         lambda name: Draft202012Validator(json.loads((SCHEMAS_DIR / name).read_text(encoding="utf-8"))),
         mint, lambda values, item: list(dict.fromkeys([*values, item])), lambda *args: [], lambda *args: None,
-        lambda *args: None, identity_redirects=REDIRECTS)
+        lambda *args: None, identity_redirects=[{**REDIRECTS[0], "aliases": ["Historic Registry Nursery"]}])
     record = source(id="ev-identity-publish", entity_ids=[])
     request = PublishRequest(draft=record, draft_id=record["id"], title=record["title"], source_type="trade_press",
         source_name=record["source_name"], source_url=record["source_url"], published_date="2026-12-01", captured_date="2026-12-07",
         summary=record["summary"], why_it_matters="A recorded breeding development.", tags=[], selected_berries=["berry-strawberry"],
-        all_entity_names_by_type={"company": ["Historic Nursery" if retired_file_exists else "Heritage Berries"]},
+        all_entity_names_by_type={"company": ["Historic Registry Nursery" if registry_label else ("Historic Nursery" if retired_file_exists else "Heritage Berries")]},
         facts_input=[], relationships_input=[], priority={key: {"level": "none", "rationale": ""}
             for key in ("reading", "testing", "commercial_position", "monitoring")},
         strategic_question_text=[], reviewer="analyst", existing_entity_ids=[OLD, CURRENT])

@@ -26,6 +26,15 @@
       "source_refs": ["data/imports/berry-breeding-seed-2026-09-18/berry_breeding_entities.json#ORG-0011", "data/entities/companies/company-global-plant-genetics.json"]
     },
     {
+      "retired_id": "seed-org-0027",
+      "surviving_id": "company-fresas-nuevos-materiales",
+      "state": "confirmed_duplicate",
+      "decided_on": "2026-12-07",
+      "reason": "Reviewed seed reconciliation: Fresas Nuevos Materiales (FNM) is the Spanish strawberry breeder recorded as Fresas Nuevos Materiales S.A. The expanded name, FNM acronym, country, breeding activity and official fresasnm.com website agree. This explicit decision preserves the imported candidate-review status and does not infer identity from a shared domain.",
+      "aliases": ["Fresas Nuevos Materiales (FNM)"],
+      "source_refs": ["data/imports/berry-breeding-seed-2026-09-18/berry_breeding_entities.json#ORG-0027", "data/entities/companies/company-fresas-nuevos-materiales.json", "data/imports/competitor-coverage-registry-2026-09-21/reconciliation-matrix.json#FNM"]
+    },
+    {
       "retired_id": "seed-org-0020",
       "surviving_id": "company-civ-italy",
       "state": "confirmed_duplicate",
