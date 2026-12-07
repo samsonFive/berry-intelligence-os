@@ -6,7 +6,8 @@ The seed is research, not a competitor master. This module:
 - refuses to promote ``resolved_website`` to an official domain;
 - keeps Candidate-review rows visibly unverified;
 - keeps registry/source-system rows out of competitor counts;
-- matches existing trusted companies by name/alias/domain and never overwrites them;
+- resolves explicit identity decisions and unique name/alias matches;
+- holds ambiguous names and shared domains for review instead of choosing a row;
 - generates mention + official-site watches for tracking.
 
 Does not write ``data/entities/``.
@@ -16,7 +17,6 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
@@ -73,14 +73,13 @@ def hostname_of(url: str) -> str:
 
 
 def normalize_name(value: str) -> str:
-    text = unicodedata.normalize("NFKD", str(value or ""))
-    text = "".join(ch for ch in text if not unicodedata.combining(ch))
-    text = text.replace("’", "").replace("'", "").replace("`", "")
-    text = text.casefold()
-    text = text.replace("&", " and ")
-    text = re.sub(r"[^a-z0-9]+", " ", text)
-    text = re.sub(r"\b(inc|llc|ltd|limited|co|company|group|holdings)\b", " ", text)
-    return " ".join(text.split())
+    from app.services.entity_identity import fold_name
+
+    # The same legal-suffix folding used by publication identity matching.
+    # Keep apostrophe/ampersand spellings equivalent, without stripping words
+    # such as Group/ Holdings that can distinguish related organizations.
+    text = str(value or "").replace("’", "").replace("'", "").replace("`", "")
+    return fold_name(text.replace("&", " and "))
 
 
 def parse_aliases(raw: Any) -> list[str]:
@@ -344,46 +343,58 @@ def _merge_coverage_projection(
     return merged
 
 
-def _existing_indexes(existing: Iterable[dict[str, Any]]) -> tuple[dict[str, str], dict[str, str]]:
-    by_name: dict[str, str] = {}
-    by_host: dict[str, str] = {}
+def _existing_indexes(existing: Iterable[dict[str, Any]]) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
+    by_name: dict[str, set[str]] = {}
+    by_host: dict[str, set[str]] = {}
     for entity in existing:
         entity_id = str(entity.get("id") or "")
         if not entity_id or entity.get("entity_type") not in {None, "company", "brand", "breeding_program"}:
             continue
-        names = [entity.get("name"), *(entity.get("aliases") or [])]
+        attributes = entity.get("attributes") if isinstance(entity.get("attributes"), dict) else {}
+        names = [entity.get("name"), *(entity.get("aliases") or []), attributes.get("legal_name")]
         for raw in names:
             key = normalize_name(str(raw or ""))
-            if key and key not in by_name:
-                by_name[key] = entity_id
-        attributes = entity.get("attributes") if isinstance(entity.get("attributes"), dict) else {}
+            if key:
+                by_name.setdefault(key, set()).add(entity_id)
         for url in (
             entity.get("website"),
             attributes.get("website"),
             attributes.get("official_website"),
         ):
             host = hostname_of(str(url or ""))
-            if host and host not in by_host:
-                by_host[host] = entity_id
-    return by_name, by_host
+            if host:
+                by_host.setdefault(host, set()).add(entity_id)
+    return ({key: tuple(sorted(values)) for key, values in by_name.items()},
+            {key: tuple(sorted(values)) for key, values in by_host.items()})
 
 
-def reconcile_row(row: dict[str, Any], *, by_name: dict[str, str], by_host: dict[str, str]) -> dict[str, Any]:
-    matched = None
+def reconcile_row(row: dict[str, Any], *, by_name, by_host, redirects=None, existing_ids=None) -> dict[str, Any]:
+    from app.services.company_identity import canonical_ids
+
+    out = dict(row)
+    resolved = canonical_ids([row["id"]], redirects=redirects)[0]
+    if resolved != row["id"] and (existing_ids is None or resolved in existing_ids):
+        out.update(id=resolved, trusted_entity_id=resolved, identity_match="explicit_decision")
+        return out
+    candidates: set[str] = set()
     keys = [normalize_name(row["canonical_name"]), *[normalize_name(alias) for alias in row["aliases"]]]
     for key in keys:
         if key and key in by_name:
-            matched = by_name[key]
-            break
-    if not matched and row["official_website"]:
+            values = by_name[key]
+            candidates.update([values] if isinstance(values, str) else values)
+    if len(candidates) == 1:
+        matched = next(iter(candidates))
+        out.update(trusted_entity_id=matched, id=matched, identity_match="unique_name_or_alias")
+    elif candidates:
+        out.update(identity_match="ambiguous_name_or_alias", identity_candidates=sorted(candidates))
+    elif row["official_website"]:
         host = hostname_of(row["official_website"])
         if host in by_host:
-            matched = by_host[host]
-    out = dict(row)
-    if matched:
-        out["trusted_entity_id"] = matched
-        out["id"] = matched
-        # Keep seed verification visible; do not inherit trusted publication.
+            values = by_host[host]
+            out.update(identity_match="website_candidate",
+                       identity_candidates=sorted([values] if isinstance(values, str) else values))
+    # A shared site is evidence to review, not proof that a program, subsidiary
+    # or brand is the same organization. Seed verification stays unchanged.
     return out
 
 
@@ -391,11 +402,21 @@ def build_roster(
     existing: Iterable[dict[str, Any]] | None = None,
     *,
     seed_path: Path | None = None,
+    redirects=None,
 ) -> list[dict[str, Any]]:
+    from app.services.company_identity import explicit_mapping
+    from app.services.entity_identity import load_identity_redirects, canonical_entity_id
+
     existing_rows = list(existing or [])
-    by_name, by_host = _existing_indexes(existing_rows)
+    if redirects is None:
+        redirects = load_identity_redirects(resolve_data_dir()) if seed_path is None else []
+    existing_index = {row["id"]: row for row in existing_rows if row.get("id")}
+    mapping = explicit_mapping(existing_index, redirects)
+    current_rows = [row for row in existing_rows if canonical_entity_id(row.get("id"), entities=existing_index, redirects=mapping) == row.get("id")]
+    by_name, by_host = _existing_indexes(current_rows)
     rows = [repair_row(raw) for raw in load_seed_rows(seed_path)]
-    roster = [reconcile_row(row, by_name=by_name, by_host=by_host) for row in rows]
+    roster = [reconcile_row(row, by_name=by_name, by_host=by_host, redirects=redirects,
+                            existing_ids={item["id"] for item in current_rows}) for row in rows]
     if seed_path is None:
         roster = _merge_coverage_projection(roster, _coverage_projection_rows(existing_rows))
     return roster
@@ -432,12 +453,16 @@ def roster_counts(roster: list[dict[str, Any]]) -> dict[str, int]:
 def tracked_entities(roster: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Entity-shaped rows for Today matching and chips. Registries included for mention match, not counts."""
     rows: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    seen: dict[str, dict[str, Any]] = {}
     for item in roster:
         entity_id = str(item.get("id") or "")
-        if not entity_id or entity_id in seen:
+        if not entity_id:
             continue
-        seen.add(entity_id)
+        if entity_id in seen:
+            row = seen[entity_id]
+            row["aliases"] = list(dict.fromkeys([*row["aliases"], item["canonical_name"], *(item.get("aliases") or [])]))
+            row["berry_ids"] = list(dict.fromkeys([*row["berry_ids"], *[f"berry-{crop}" for crop in item.get("crops") or []]]))
+            continue
         rows.append(
             {
                 "id": entity_id,
@@ -452,6 +477,7 @@ def tracked_entities(roster: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "seed_id": item.get("seed_id"),
             }
         )
+        seen[entity_id] = rows[-1]
     return rows
 
 
@@ -470,7 +496,7 @@ def merge_entities_for_matching(
         if entity_id in merged:
             current = merged[entity_id]
             aliases = list(current.get("aliases") or [])
-            for alias in entity.get("aliases") or []:
+            for alias in [entity["name"], *(entity.get("aliases") or [])]:
                 if alias not in aliases:
                     aliases.append(alias)
             current["aliases"] = aliases
@@ -492,14 +518,14 @@ def official_hosts(roster: list[dict[str, Any]]) -> set[str]:
 
 
 def official_host_map(roster: list[dict[str, Any]]) -> dict[str, str]:
-    """Official website host -> roster entity id. Caps belong at the caller."""
-    mapping: dict[str, str] = {}
+    """Only unambiguous official host -> roster ID; shared sites stay held."""
+    mapping: dict[str, set[str]] = {}
     for row in roster:
         entity_id = str(row.get("id") or "")
         host = hostname_of(str(row.get("official_website") or ""))
-        if entity_id and host and host not in mapping:
-            mapping[host] = entity_id
-    return mapping
+        if entity_id and host:
+            mapping.setdefault(host, set()).add(entity_id)
+    return {host: next(iter(values)) for host, values in mapping.items() if len(values) == 1}
 
 
 def official_social_channels(row: dict[str, Any]) -> list[dict[str, str]]:

@@ -75,21 +75,25 @@ def save(inbox_dir, state):
 
 
 @serialized_write
-def reserve(inbox_dir, company, token, *, profile_revision=0):
+def reserve(inbox_dir, company, token, *, profile_revision=0, redirects=None, entities=None):
+    from app.services.company_identity import canonical_ids
+    from app.services.company_identity_context import configured_redirects
+    redirects = configured_redirects(redirects)
+    resolve = lambda value: canonical_ids([value], entities=entities, redirects=redirects)[0]
     if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", token):
         raise ValueError("Reload this company before starting research")
     # Only public catalog identity is approved for external research. Never pass
     # private contact details, profile overrides, annotations or article bodies.
-    identity = {"id": company["id"], "name": str(company["name"])[:220],
+    identity = {"id": resolve(company["id"]), "name": str(company["name"])[:220],
                 "aliases": [str(a)[:150] for a in company.get("aliases", [])[:10]],
                 "website": public_source_url(company.get("website"))}
     state = load(inbox_dir)
     for job in state["jobs"].values():
         if job.get("token") == token:
-            if job["company"]["id"] != identity["id"]:
+            if resolve(job["company"]["id"]) != identity["id"]:
                 raise ValueError("This research request belongs to another company")
             return job, False
-        if job["company"]["id"] == identity["id"] and job["status"] not in TERMINAL:
+        if resolve(job["company"]["id"]) == identity["id"] and job["status"] not in TERMINAL:
             return job, False
     if sum(j["status"] not in TERMINAL for j in state["jobs"].values()) >= 2:
         raise ValueError("Finish or stop an existing company research run before starting another")
@@ -260,7 +264,7 @@ def stop_unsubmitted(inbox_dir, key, *, revision):
 
 
 @serialized_write
-def dismiss(inbox_dir, key, proposal_id, *, revision, reviewer=""):
+def dismiss(inbox_dir, key, proposal_id, *, revision, reviewer="", redirects=None, entities=None):
     state = load(inbox_dir)
     job = state["jobs"][key]
     if str(job["revision"]) != str(revision):
@@ -268,7 +272,12 @@ def dismiss(inbox_dir, key, proposal_id, *, revision, reviewer=""):
     if proposal_id not in {p["id"] for p in job["proposals"]}:
         raise ValueError("This suggestion is unavailable")
     from app.services.company_directory import load_profiles
-    override = load_profiles(inbox_dir)["profiles"].get(job["company"]["id"]) or {}
+    from app.services.company_identity import canonical_ids
+    from app.services.company_identity_context import configured_redirects
+    from app.services.company_profile_identity import project_profiles
+    redirects = configured_redirects(redirects)
+    entity_id = canonical_ids([job["company"]["id"]], entities=entities, redirects=redirects)[0]
+    override = project_profiles(load_profiles(inbox_dir)["profiles"], entities=entities, redirects=redirects).get(entity_id) or {}
     if key + ":" + proposal_id in override.get("research_acceptances", {}):
         raise ValueError("This suggestion is already saved. Edit the profile directly to change it")
     job["history"].append({"proposal_id": proposal_id, "action": "dismiss", "at": now(), "reviewer": reviewer})
@@ -277,8 +286,11 @@ def dismiss(inbox_dir, key, proposal_id, *, revision, reviewer=""):
 
 
 @serialized_write
-def accept(inbox_dir, key, proposal_id, *, profile_revision, replace=False, reviewer="", current_socials=(), known_people=()):
+def accept(inbox_dir, key, proposal_id, *, profile_revision, replace=False, reviewer="", current_socials=(), known_people=(), redirects=None, entities=None):
     from app.services import company_directory as directory
+    from app.services.company_identity import canonical_ids, alias_groups
+    from app.services.company_identity_context import configured_redirects
+    from app.services.company_profile_identity import project_profiles, source_revisions
     state = load(inbox_dir)
     job = state["jobs"][key]
     proposal = next((p for p in job["proposals"] if p["id"] == proposal_id), None)
@@ -287,23 +299,25 @@ def accept(inbox_dir, key, proposal_id, *, profile_revision, replace=False, revi
     if any(h["proposal_id"] == proposal_id for h in job["history"]):
         raise ValueError("This suggestion has been dismissed")
     profiles = directory.load_profiles(inbox_dir)
-    entity_id = job["company"]["id"]
+    redirects = configured_redirects(redirects)
+    entity_id = canonical_ids([job["company"]["id"]], entities=entities, redirects=redirects)[0]
     old = profiles["profiles"].get(entity_id) or {"revision": 0, "people": {}}
+    projected = project_profiles(profiles["profiles"], entities=entities, redirects=redirects).get(entity_id) or old
     marker = key + ":" + proposal_id
     # Marker and actual profile change share ONE atomic commit, so replay after
     # response loss cannot add a duplicate contact or repeat an overwrite.
-    if marker in old.get("research_acceptances", {}):
-        return old
-    if str(profile_revision) != str(old["revision"]):
+    if marker in projected.get("research_acceptances", {}):
+        return old if marker in old.get("research_acceptances", {}) else projected
+    if str(profile_revision) != str(projected["revision"]):
         raise ValueError("Profile changed in another view; reload before saving")
     row = deepcopy(old)
     field = "socials" if proposal["kind"] == "social" else proposal["kind"]
-    if field in {"website", "linkedin", "socials"} and field in old and not replace:
+    if field in {"website", "linkedin", "socials"} and (field in projected or any(c["field"] == field for c in projected.get("identity_conflicts") or [])) and not replace:
         raise ValueError("Confirm changing the saved field; an intentionally blank field is also a saved edit")
     if field == "person":
         value = deepcopy(proposal["value"])
         names = {str(p.get("name") or "").casefold() for p in known_people}
-        names.update(str(p.get("name") or "").casefold() for p in old.get("people", {}).values())
+        names.update(str(p.get("name") or "").casefold() for p in projected.get("people", {}).values())
         if value["name"].casefold() in names:
             raise ValueError("A contact with this name already exists. Edit that contact directly rather than adding a duplicate")
         person_id = "contact-research-" + proposal_id
@@ -311,7 +325,7 @@ def accept(inbox_dir, key, proposal_id, *, profile_revision, replace=False, revi
                                     "reference_ids": [tag for c in job["citations"] for tag in c.get("reference_ids", [])]}
         row.setdefault("people", {})[person_id] = value
     elif field == "socials":
-        existing = deepcopy(old.get("socials", list(current_socials)))
+        existing = deepcopy(projected.get("socials", list(current_socials)))
         if proposal["value"] not in existing:
             existing.append(deepcopy(proposal["value"]))
         if len(existing) > 20:
@@ -322,6 +336,17 @@ def accept(inbox_dir, key, proposal_id, *, profile_revision, replace=False, revi
     row.setdefault("research_acceptances", {})[marker] = {**deepcopy(proposal), "accepted_at": now(),
                                                           "captured_at": job["updated_at"], "reviewer": reviewer}
     row.update(revision=old["revision"] + 1, updated_at=now())
+    group = alias_groups({**{key: {} for key in profiles["profiles"]}, **(entities or {})}, redirects).get(entity_id, (entity_id,))
+    old_revisions = source_revisions(profiles["profiles"], group)
+    new_revisions = {**old_revisions, entity_id: row["revision"]}
+    resolutions = deepcopy(old.get("identity_resolutions") or {})
+    for resolution in resolutions.values():
+        if resolution.get("source_revisions") == old_revisions:
+            resolution["source_revisions"] = new_revisions
+    if field in {"website", "linkedin", "socials"} and len(group) > 1:
+        resolutions[field] = {"source_revisions": new_revisions}
+    if resolutions:
+        row["identity_resolutions"] = resolutions
     profiles["history"].append({"entity_id": entity_id, "action": "research_accept", "before": old, "after": row,
                                "reviewer": reviewer, "at": row["updated_at"]})
     profiles["profiles"][entity_id] = row

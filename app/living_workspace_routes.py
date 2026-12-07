@@ -440,7 +440,13 @@ def history(request: Request, key: str):
 @router.get("/api/workspaces/entity/{entity_id}")
 def entity_material(request: Request, entity_id: str):
     _, store, _ = context(request)
-    return {"items": [item for item in store.rows("item") if entity_id in item.get("entity_ids", [])]}
+    from app import main
+    from app.services.company_identity import alias_groups
+    from app.services.entity_identity import canonical_entity_id
+    entities, redirects = main.entity_index(), main.identity_redirects()
+    canonical = canonical_entity_id(entity_id, entities=entities, redirects=redirects)
+    family = set(alias_groups(entities, redirects).get(canonical, (canonical,)))
+    return {"items": [item for item in store.rows("item") if family.intersection(item.get("entity_ids") or [])]}
 
 
 @router.get("/api/workspaces/related/{page_id}")

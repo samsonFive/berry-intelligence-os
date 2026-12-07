@@ -142,8 +142,15 @@ def parameters(params):
 
 
 def model(*, records, entities, relationships, facts, state, params, now=None, tags=None, tag_assignments=None,
-          body_for=None):
+          body_for=None, redirects=None):
+    from app.services.company_identity import canonical_ids, project_state
+    from app.services.company_identity_context import presentation_context, tier_matches
+    context = presentation_context(entities, state, redirects)
+    redirects = context["redirects"]
+    state = project_state(state, entities=entities, redirects=redirects)
     filters = parameters(params)
+    if filters["company"]:
+        filters["company"] = canonical_ids([filters["company"]], entities=entities, redirects=redirects)[0]
     term = filters["q"].casefold()
     tags = tags if tags is not None else [dict(id=k, name=v[0], description=v[1], version=1) for k,v in news_tags.SEEDS.items()]
     selected_tags = set(filter(None, filters['tag'].split(',')))
@@ -183,7 +190,7 @@ def model(*, records, entities, relationships, facts, state, params, now=None, t
         raise ValueError("Company list is unavailable")
     if filters["company"] and filters["company"] not in entities:
         raise ValueError("Company is unavailable")
-    subjects = company_source_scope.candidates(entities, state, filters)
+    subjects = company_source_scope.candidates(entities, state, filters, redirects=redirects)
     support = escalations(facts)
     company_names = tuple(name for row in entities.values() if row.get("entity_type") == "company"
                           for name in [row.get("name", ""), *(row.get("aliases") or [])])
@@ -238,7 +245,7 @@ def model(*, records, entities, relationships, facts, state, params, now=None, t
         early_company_links = None
         if filters["company"]:
             try:
-                candidate_links = company_source_scope.links(record, subjects)
+                candidate_links = company_source_scope.links(record, subjects, entities=entities, redirects=redirects)
                 in_company_scope = filters["company"] in candidate_links[0]
             except (AttributeError, TypeError, ValueError):
                 pass
@@ -276,7 +283,7 @@ def model(*, records, entities, relationships, facts, state, params, now=None, t
             exclusions[key] = 'Outside selected geography or geography unassigned'
             continue
         linked, mentions = (early_company_links if early_company_links is not None
-                            else company_source_scope.links(record, subjects))
+                            else company_source_scope.links(record, subjects, entities=entities, redirects=redirects))
         if filters["favorites"] == "1" and not any((state.get("entity_favorites") or {}).get(key) for key in linked):
             exclusions[key] = 'Outside favorite companies'
             continue
@@ -288,7 +295,7 @@ def model(*, records, entities, relationships, facts, state, params, now=None, t
             continue
         company_ids = {key for key in linked if (entities.get(key) or {}).get("entity_type") == "company"}
         tiers = {str((state.get("entity_tiers") or {}).get(key) or "untiered") for key in company_ids}
-        if filters["tier"] and filters["tier"] not in tiers:
+        if filters["tier"] and not any(tier_matches(key, state, filters["tier"]) for key in company_ids):
             exclusions[key] = 'Outside selected company tier'
             continue
         if filters["tier"] != "muted" and company_ids and all(tier == "muted" for tier in tiers):
@@ -319,7 +326,7 @@ def model(*, records, entities, relationships, facts, state, params, now=None, t
         preview = {key: value for key, value in record.items() if key not in
                    {"article", "transcript", "transcript_excerpt", "images", "reader_capture"}}
         preview["article"] = {"image_url": feed_first.safe_image_url(record)}
-        card = feed_first.present_item(preview, entities_by_id=entities, state=state, filters=feed_first.parse_filters({}))
+        card = feed_first.present_item(preview, entities_by_id=entities, state=state, filters=feed_first.parse_filters({}), redirects=redirects, identity_context=context)
         from app.services.source_body import looks_like_interstitial
         if looks_like_interstitial(card["deck"]):
             card["deck"] = "Article summary unavailable. Open the story for source links."
@@ -345,7 +352,7 @@ def model(*, records, entities, relationships, facts, state, params, now=None, t
         if record['id'] not in effective:
             effective[record['id']] = news_tags.effective(record, tags, *(tag_assignments or (None, None)))
         card['assigned_tags'] = [tag for tag in tags if tag['id'] in effective[record['id']]]
-        card["entities"] = [row for row in card["entities"] if (entities.get(row["id"]) or {}).get("entity_type") in {"company", "brand", "research_program"}]
+        card["entities"] = [row for row in card["entities"] if (entities.get(row["id"]) or {}).get("entity_type") in {"company", "brand", "breeding_program", "research_program"}]
         cards.append(card)
     from app.services.news_visuals import diversify
     diversify(cards)

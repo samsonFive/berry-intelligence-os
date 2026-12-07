@@ -38,4 +38,60 @@
 .company-context-panel a:hover{background:#e7f1df}
 .company-context-panel .lw-entity-material{padding:0;margin:0;border:0;box-shadow:none;background:transparent}
 .company-context-panel [data-lw-entity-items] p{margin:3px 8px;font-size:.8rem}
+.company-intelligence{max-width:1060px;margin:28px auto 56px;padding:0 12px}
+.company-intelligence-intro{max-width:820px;margin-bottom:36px}
+.company-intelligence-intro h2{font-size:clamp(1.7rem,3vw,2.35rem);line-height:1.12;margin:6px 0 14px}
+.company-intelligence-intro>p:not(.eyebrow){max-width:70ch;color:#52604c;line-height:1.6}
+.company-intelligence-intro nav{display:flex;gap:8px 22px;flex-wrap:wrap;padding:15px 0 0;border-top:1px solid #ced8c5;margin-top:22px;font-size:.88rem}
+.company-intelligence-section{padding:28px 0;border-top:1px solid #c9d3bf;scroll-margin-top:110px}
+.company-intelligence-section>h2{margin:4px 0 18px;font-size:1.4rem}
+.company-intelligence-section>h2 small{font-weight:400;color:#62715b;font-size:1rem}
+.company-intelligence-section .eyebrow{font-size:.7rem;letter-spacing:.13em;color:#66765a}
+.company-research-row{padding:18px 0;max-width:88ch;border-bottom:1px solid #e1e6db}
+.company-research-row:last-child{border-bottom:0}
+.company-research-row h3{font-size:1.08rem;line-height:1.42;margin:5px 0 8px;max-width:76ch}
+.company-research-row h3 a{text-decoration:none;color:#254c21}
+.company-research-row h3 a:hover{text-decoration:underline}
+.company-research-row>p:not(.company-record-meta){line-height:1.6;margin:8px 0;max-width:78ch}
+.company-research-row small,.company-record-meta,.company-relationship-rows small{font-size:.76rem;color:#65715e;line-height:1.6}
+.company-research-row .company-record-meta{margin:0;letter-spacing:.015em}
+.company-relationship-rows{padding:0;list-style:none;max-width:85ch}
+.company-relationship-rows li{padding:10px 0;border-bottom:1px solid #e1e6db}
+.company-relationship-rows p{margin:0 0 3px}
+.company-history .v2-company-section{padding:0;border:0;background:transparent;box-shadow:none}
+.company-history .context-limit{font-size:.8rem;line-height:1.5;max-width:85ch;color:#65715e}
+.company-history .v2-timeline-list{list-style:none;margin:18px 0;padding:0;max-width:88ch}
+.company-history .v2-timeline-row{border:0;border-bottom:1px solid #e1e6db;border-radius:0;background:transparent;box-shadow:none;padding:18px 0}
+.company-history .v2-card-title{font-size:1.06rem;line-height:1.4;margin:6px 0}
+.company-history .v2-card-kicker,.company-history .v2-card-line{font-size:.76rem;line-height:1.6;color:#65715e}
+.company-history .v2-card-summary{font-size:.9rem;line-height:1.6;max-width:78ch}
+.company-history .v2-timeline-filters{display:flex;gap:16px;flex-wrap:wrap;margin:18px 0}
+.company-history .filter-field{display:grid;gap:4px;font-size:.76rem}
+.company-history .filter-field select{max-width:220px;padding:7px;border:1px solid #bdcbb1;background:#fbfdf7;border-radius:4px}
+.company-history .v2-timeline-derived-list{padding-left:22px;font-size:.85rem;line-height:1.6}
+.company-research-detail>summary{font-weight:600;font-size:1rem;cursor:pointer;padding:8px 0}
+.company-profile-record{padding:22px 0;margin:0 0 24px;border-bottom:1px solid #c9d3bf}
+.company-profile-record dl{display:grid;grid-template-columns:minmax(100px,150px) 1fr;gap:8px 16px;font-size:.88rem}
+.company-profile-record dd{margin:0}
+.company-profile-record dt{color:#65715e}
+.company-related-organizations{padding:20px 0 28px;margin:0 0 26px;border-bottom:1px solid #c9d3bf}
+.company-related-organizations h2{font-size:1.2rem;margin:6px 0 14px}
+.company-related-organizations details{margin:5px 0;font-size:.8rem;color:#65715e}
+.company-related-organizations details p{max-width:82ch;line-height:1.6}
+.company-review-work>details>summary{cursor:pointer;font-weight:600;font-size:.92rem;padding:8px 0}
+.company-review-work>details>summary small{font-weight:400;color:#65715e}
+.company-review-table{max-height:420px;min-height:0;margin-top:12px}
+.company-review-table .company-table th{font-weight:500;max-width:48ch;min-width:190px}
+.company-review-table .company-table td{font-size:.8rem;min-width:120px;vertical-align:top}
+.company-review-links{display:grid;gap:0;max-width:82ch;margin-top:18px}
+.company-review-links>a{display:block;padding:12px 0;border-top:1px solid #e1e6db;font-size:.9rem;text-decoration:none}
+.company-review-links small{display:block;margin-top:3px;color:#65715e;font-size:.76rem}
+.company-research-references{padding:20px 0;border-top:1px solid #c9d3bf;margin-top:24px;max-width:86ch;font-size:.85rem}
+.company-research-references summary{cursor:pointer;font-weight:600}
+.company-research-references p{line-height:1.6;color:#65715e}
+@media(max-width:700px){.company-intelligence{padding:0 3px;margin-top:24px}.company-intelligence-section{padding:24px 0}.company-intelligence-intro nav{gap:10px 18px}.company-profile-record dl{grid-template-columns:1fr;gap:4px}.company-profile-record dd{margin-bottom:10px}}
 @media(max-width:800px){.company-profile-heading h1{font-size:1.45rem}.company-profile-heading .company-profile-actions{gap:6px}.company-profile-heading .company-identity p{line-height:1.3}.company-profile-heading>.company-socials{gap:6px 10px}.company-profile-heading>.company-socials a{display:inline-flex;align-items:center;min-height:30px}.company-back-row{gap:6px}}
+.company-directory-related{margin:6px 0 0 41px;font-size:.72rem;line-height:1.55;font-weight:400;color:#596b55}.company-directory-related span{display:block}.company-directory-related a{display:inline!important}.company-identity-warning{max-width:24ch;color:#795725!important;margin:5px 0}.company-tracking .company-identity-warning{flex-basis:100%}
+.company-profile-actions>.green-button{background:#256b43;color:#fff!important;border-color:#256b43;font-weight:650}
+.company-follow-menu{position:relative}.company-follow-menu>summary{cursor:pointer;list-style:none;min-height:40px;display:flex;align-items:center;padding:8px 12px;border:1px solid #96ad8d;border-radius:7px;font-size:.86rem;color:#294b33;background:#f8fbf4}.company-follow-menu>summary::after{content:'▾';margin-left:10px}.company-follow-menu[open]>summary{background:#e8f1df}
+.company-follow-panel{position:absolute;z-index:30;right:0;top:calc(100% + 8px);width:min(390px,calc(100vw - 44px));padding:16px;border:1px solid #a6bd9c;border-radius:10px;background:#fff;box-shadow:0 8px 24px #20371b25;display:flex;flex-wrap:wrap;gap:12px}.company-follow-panel>.company-tracking{flex-wrap:wrap}.company-follow-panel .company-membership>div{position:static;box-shadow:none;min-width:0}.company-follow-panel .company-subject-watch{width:100%}

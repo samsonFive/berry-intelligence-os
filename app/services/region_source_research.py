@@ -98,21 +98,23 @@ def save(inbox_dir, state):
 
 
 @serialized_write
-def reserve(inbox_dir, actor, prepared, token):
+def reserve(inbox_dir, actor, prepared, token, *, entities=None, redirects=None):
+    resolve = map_regions.organization_resolver(entities or {actor["id"]: actor}, redirects)
     source = prepared["source"]
     url = map_regions.public_source_url(source.get("source_url"))
     if not url:
         raise ValueError("This source has no usable public link. Read it and add a location manually")
     if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", token):
         raise ValueError("Reload the source before starting a location check")
-    scope = {"entity_id": actor["id"], "source_id": source["id"], "fact_id": prepared["draft"]["fact_id"], "url": url}
+    scope = {"entity_id": resolve(actor["id"]), "source_id": source["id"], "fact_id": prepared["draft"]["fact_id"], "url": url}
     state = load(inbox_dir)
     for job in state["jobs"].values():
+        previous_scope = {**job["scope"], "entity_id": resolve(job["scope"]["entity_id"])}
         if job["token"] == token:
-            if job["scope"] != scope:
+            if previous_scope != scope:
                 raise ValueError("This research request belongs to another source or profile")
             return job, False
-        if job["scope"] == scope and job["status"] not in TERMINAL:
+        if previous_scope == scope and job["status"] not in TERMINAL:
             return job, False
     if sum(j["status"] not in TERMINAL for j in state["jobs"].values()) >= 2:
         raise ValueError("Finish or stop an existing location check before starting another")
@@ -277,9 +279,10 @@ def stop_unsubmitted(inbox_dir, key, *, revision):
     save(inbox_dir, state)
 
 
-def get_proposal(inbox_dir, entity_id, job_id, proposal_id, *, entities, records, relationships, facts):
+def get_proposal(inbox_dir, entity_id, job_id, proposal_id, *, entities, records, relationships, facts, redirects=None):
+    resolve = map_regions.organization_resolver(entities, redirects)
     job = load(inbox_dir)["jobs"].get(job_id)
-    if not job or job["scope"]["entity_id"] != entity_id:
+    if not job or resolve(job["scope"]["entity_id"]) != resolve(entity_id):
         raise ValueError("This location check belongs to another profile or is unavailable")
     proposal = next((p for p in job["proposals"] if p["id"] == proposal_id), None)
     if job["status"] not in {"ready", "partial"} or not proposal or not proposal["eligible"]:
@@ -287,7 +290,7 @@ def get_proposal(inbox_dir, entity_id, job_id, proposal_id, *, entities, records
     if any(h["proposal_id"] == proposal_id for h in job["history"]):
         raise ValueError("This location suggestion has been dismissed")
     prepared = map_regions.prepare_from_source(entity_id, source_id=job["scope"]["source_id"], fact_id=job["scope"]["fact_id"],
-                                               entities=entities, records=records, relationships=relationships, facts=facts)
+                                               entities=entities, records=records, relationships=relationships, facts=facts, redirects=redirects)
     if prepared["draft"]["source_url"] != job["source"]["url"]:
         raise ValueError("The source link changed after research; check the current source before using this suggestion")
     geos = [e for e in entities.values() if e.get("entity_type") == "geography"
@@ -302,7 +305,8 @@ def get_proposal(inbox_dir, entity_id, job_id, proposal_id, *, entities, records
     return job, proposal, prepared
 
 
-def views(inbox_dir, entity_id, entities, rows, relationships=()):
+def views(inbox_dir, entity_id, entities, rows, relationships=(), *, redirects=None):
+    resolve = map_regions.organization_resolver(entities, redirects)
     private = map_regions.load(inbox_dir)
     jobs = []
     countries = {}
@@ -311,7 +315,7 @@ def views(inbox_dir, entity_id, entities, rows, relationships=()):
         if code and e.get("entity_type") == "geography":
             countries.setdefault(code, []).append(e)
     for original in load(inbox_dir)["jobs"].values():
-        if original["scope"]["entity_id"] != entity_id:
+        if resolve(original["scope"]["entity_id"]) != resolve(entity_id):
             continue
         job = deepcopy(original)
         dismissed = {h["proposal_id"] for h in job["history"]}

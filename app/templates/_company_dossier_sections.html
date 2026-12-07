@@ -24,8 +24,8 @@
           {% if 'competitive-assessment' in dossier.applicable_section_ids %}
           <article class="is-analysis">
             <p class="bos-kicker">Competitive posture</p>
-            <p class="bos-assessment-state">No approved competitive assessment</p>
-            <p class="bos-note">{{ 'More reviewed statements are needed before analysis can be prepared.' if dossier.assessment.state == 'insufficient_evidence' else 'Reviewed statements are available for an analyst to assess.' }}</p>
+            <p class="bos-assessment-state">{% if company_intelligence is defined and company_intelligence and company_intelligence.assessments %}Stored assessments are available above{% else %}No approved competitive assessment{% endif %}</p>
+            <p class="bos-note">{% if company_intelligence is defined and company_intelligence and company_intelligence.assessments %}See each stored assessment for its scope, source links and review status.{% else %}{{ 'More reviewed statements are needed before analysis can be prepared.' if dossier.assessment.state == 'insufficient_evidence' else 'Reviewed statements are available for an analyst to assess.' }}{% endif %}</p>
             <p class="bos-meta">{{ dossier.assessment.prerequisite_status }}</p>
           </article>
           <article class="is-vulnerability">
@@ -205,8 +205,8 @@
       {% if 'competitive-assessment' in dossier.applicable_section_ids %}
       <section id="competitive-assessment" class="bos-dossier-section bos-analysis-block">
         <div class="bos-section-heading"><p class="bos-kicker">Analyst interpretation</p><h2>Competitive Assessment</h2></div>
-        <p class="bos-assessment-state">No approved competitive assessment</p>
-        <p>{{ 'At least three reviewed statements are required before analysis can be prepared.' if dossier.assessment.state == 'insufficient_evidence' else 'Reviewed statements are available, but an analyst has not approved a competitive conclusion.' }}</p>
+        <p class="bos-assessment-state">{% if company_intelligence is defined and company_intelligence and company_intelligence.assessments %}Stored assessments are available above{% else %}No approved competitive assessment{% endif %}</p>
+        <p>{% if company_intelligence is defined and company_intelligence and company_intelligence.assessments %}The stored assessments above retain their own scope and review status. The statement-based research questions below do not replace them.{% else %}{{ 'At least three reviewed statements are required before analysis can be prepared.' if dossier.assessment.state == 'insufficient_evidence' else 'Reviewed statements are available, but an analyst has not approved a competitive conclusion.' }}{% endif %}</p>
         <p class="bos-meta">{{ dossier.assessment.prerequisite_status }}</p>
         <details class="bos-record-details"><summary>Assessment status & details</summary><p>{{ dossier.assessment.conclusion }}</p><p class="bos-meta">{{ dossier.assessment.state|replace('_', ' ') }} · Generated {{ dossier.assessment.generated_at or 'not yet' }} · confidence {{ dossier.assessment.confidence }} · supporting claims {{ dossier.assessment.supporting_statement_ids|length }}</p></details>
       </section>

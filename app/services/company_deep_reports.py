@@ -536,6 +536,7 @@ def view(job):
     return result
 
 
-def jobs_for_company(inbox_dir, company_id):
+def jobs_for_company(inbox_dir, company_id, *, company_ids=None):
+    accepted = set(company_ids) if company_ids is not None else {company_id}
     return [view(j) for j in sorted(load(inbox_dir)["jobs"].values(), key=lambda j: (j["created_at"], j["id"]), reverse=True)
-            if j["company"]["id"] == company_id]
+            if j["company"]["id"] in accepted]

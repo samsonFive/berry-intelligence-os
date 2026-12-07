@@ -6,12 +6,12 @@
   <h1>{{ company_name }}</h1>
   <p class="sh-lede">Recent competitive moves derived from Radar Developments. <a href="/entities/company/{{ company_id }}">Company page</a></p>
 
-  {% if pattern %}
+  {% for pattern in patterns|default([pattern] if pattern else []) %}
   <section class="sh-section">
     <p class="sh-story-meta"><span>{{ pattern.label }}</span> <span>{{ pattern.theme }}</span></p>
     <p>{{ pattern.why }}</p>
   </section>
-  {% endif %}
+  {% endfor %}
 
   {% if timeline %}
   <section class="sh-section">

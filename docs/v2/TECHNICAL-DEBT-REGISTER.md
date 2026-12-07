@@ -1,3 +1,48 @@
+# Company profiles and directory identity — December 7, 2026
+
+Audit: [Company profiles and directory identity](../audits/COMPANY-PROFILE-IDENTITY-AUDIT-2026-12-07.md), observed against the live site and retained canonical source `2d577928`. No production identity or state changes were made. The 346 live organization rows and 274 source-derived rows are different scopes, not duplicate counts.
+
+Implementation follow-up: [company identity and profile consolidation](COMPANY-PROFILE-CONSOLIDATION-2026-12-07.md) adds explicit seed reconciliation, alias-aware source/private-state reads and writes, one primary profile, linked organization context and relationship/logo preservation. The entries below remain open for current-head CI, fresh runtime configuration/state preservation and live acceptance. The additional runtime Planasa identity is held pending its server-side evidence review; no raw private snapshot is required to leave the server.
+
+### TD-COMPANY-IDENTITY-001 — inconsistent identity resolution in the combined directory
+
+| Field | Value |
+|---|---|
+| **Status / severity** | Open / High |
+| **Area / owner lane** | Identity, data quality and presentation / platform + data |
+| **Evidence** | The live directory has separate Plantas de Navarra and Plantas de Navarra, S.A. records. News cards emit both the retired and canonical Planasa IDs even though the retired URL redirects correctly. Source-derived directory rows also retain strong MBO/GPG/CIV seed-to-canonical reconciliation candidates. Seed matching selects the first name/domain hit; company/program/brand identities and a research-affiliation record share the flat directory. |
+| **Impact / compounding risk** | Fragmented search, tracking, company scope and report selections; each new import can add competing identities or select an incorrect shared-domain counterpart. |
+| **Resolution** | Reuse explicit canonical redirects consistently before display, scoping and new association writes; preserve negative association corrections. Audit the full runtime + seed population, review explicit identity mappings, retain useful aliases, hold ambiguity and correct classification separately. Keep related organizations distinct with supported relationships. |
+| **Fix class** | Bounded read-path repair plus reviewed data reconciliation and intake prevention. |
+| **Regression acceptance** | One chip for old/current Planasa IDs; one identity per reviewed seed mapping; order-independent ambiguous matches; retained aliases; university/program and company/brand separation. Existing identity tests do not cover this complete population. |
+| **Resolved PR/SHA** | — |
+
+### TD-COMPANY-PROFILE-001 — competing profile views and incomplete information parity
+
+| Field | Value |
+|---|---|
+| **Status / severity** | Open / High |
+| **Area / owner lane** | Company navigation, read models and content / platform + product |
+| **Evidence** | Current directory links the previous directory. Current Intelligence links the previous dossier and catalog profile. Live Planasa Intelligence declares scale/assessment gaps while older catalog material includes sourced scale information and an existing reviewer-attributed ownership Assessment. Compare/Portfolio timeline links target an anchor absent from the default profile. Portfolio does not share the detail route's canonical-ID resolution. |
+| **Impact / compounding risk** | Users cannot tell which view is complete; existing information looks absent and navigation depends on knowing old routes. New features can deepen the divergence. |
+| **Resolution** | Consolidate into the existing canonical tabbed profile, migrate timeline and legacy-only intelligence/source detail with original attribution and review metadata, align scope/count definitions and route resolution, then redirect legacy bookmarks to equivalent tabs. Do not remove useful older content before parity. |
+| **Fix class** | Controlled profile consolidation. |
+| **Regression acceptance** | Canonical identity on every entry point; accurate absence wording; existing typed intelligence reachable; real timeline destination; old tabs/bookmarks/filters and static exports preserved. |
+| **Resolved PR/SHA** | — |
+
+### TD-ENTITY-MERGE-001 — merge primitive lacks complete provenance and state preservation
+
+| Field | Value |
+|---|---|
+| **Status / severity** | Open / High |
+| **Area / owner lane** | Data migration and recovery / platform |
+| **Evidence** | Read-only in-memory reproduction of `entity_identity_merge.merge_canonical_entities()` shows that subject/predicate/object deduplication drops a later relationship's different evidence and historical status. The helper accepts no personal-state/profile/contact/watch inputs and rewrites only selected top-level ID fields. It is not an installed complete production migration workflow. |
+| **Impact / compounding risk** | Using the helper unchanged for cleanup could lose provenance, strand private state or hide conflicting relationship history. No such production merge was performed in this audit. |
+| **Resolution** | Extend preservation and reference inventory before migration use. Require explicit survivor decisions, a dry-run manifest, conflict handling, per-account state boundaries, serialized/atomic writes, concurrent-edit protection, rollback and idempotence. Preserve immutable source bodies and every relationship qualification/evidence/status. |
+| **Fix class** | Migration hardening; prerequisite for persisted identity cleanup. |
+| **Regression acceptance** | Preserve differing relationship evidence/status and all affected favorites/lists/tiers/watches/contacts/profile histories; no orphan references; repeat and rollback comparisons. Existing basic merge tests do not establish these properties. |
+| **Resolved PR/SHA** | — |
+
 # Company deep report coverage — November 30, 2026
 
 The company directory gains a bounded, resumable four-stage public research workflow, a final editorial summary/timeline stage, and navigable private HTML/PDF artifacts. Native citation membership is enforced, but source truth, complete registry coverage, inaccessible social posts and paid procurement records still require analyst assessment. See [the feature contract](COMPANY-DEEP-REPORTS-2026-11-30.md). No claim is promoted into reviewed intelligence.

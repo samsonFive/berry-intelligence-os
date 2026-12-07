@@ -384,7 +384,11 @@ def test_company_profile_has_watchlist_toggle():
     client = TestClient(app)
     page = client.get("/entities/company/company-planasa?view=legacy")
     assert page.status_code == 200
-    assert "Add to watchlist" in page.text or "Remove from watchlist" in page.text
+    assert page.url.params.get("tab") == "intelligence"
+    assert 'action="/watches/toggle"' in page.text
+    assert 'name="watch_type" value="company"' in page.text
+    assert 'name="object_id" value="company-planasa"' in page.text
+    assert "Watch this company" in page.text or "Remove subject watch" in page.text
 
 
 def test_variety_profile_has_watchlist_toggle():

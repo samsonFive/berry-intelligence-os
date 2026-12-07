@@ -16,6 +16,8 @@ router = APIRouter()
 def context(entity_id):
     from app.company_routes import context as company_context
     main, entities, _, _, rows = company_context()
+    from app.services.entity_identity import canonical_entity_id
+    entity_id = canonical_entity_id(entity_id, entities=entities, redirects=main.identity_redirects())
     if not main.AUTHORING_MODE or entity_id not in rows:
         raise HTTPException(404, "Company research is unavailable")
     return main, entities, rows[entity_id]
@@ -60,13 +62,18 @@ def submit_and_save(inbox_dir, key):
 
 @router.get("/companies/{entity_id}/reports")
 def company_reports(request: Request, entity_id: str):
-    main, _, company = context(entity_id)
+    main, entities, company = context(entity_id)
+    if company["id"] != entity_id:
+        query = str(request.url.query)
+        return RedirectResponse(location(company["id"]) + ("?" + query if query else ""), status_code=303)
+    from app.services.company_identity import alias_groups
+    family = set(alias_groups(entities, main.identity_redirects()).get(entity_id, (entity_id,)))
     from app.services.report_library import list_combined_finished_reports
     try:
-        jobs = research.jobs_for_company(main.INBOX_DIR, entity_id)
+        jobs = research.jobs_for_company(main.INBOX_DIR, entity_id, company_ids=family)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    reports = [r for r in list_combined_finished_reports(main._report_library_roots()) if entity_id in r.get("company_ids", [])]
+    reports = [r for r in list_combined_finished_reports(main._report_library_roots()) if family.intersection(r.get("company_ids") or [])]
     can_generate, research_notice = availability(main.INBOX_DIR)
     return main.templates.TemplateResponse(request=request, name="company_deep_reports.html", context={
         "company": company, "jobs": [research.view(j) for j in jobs], "token": uuid4().hex,
@@ -78,7 +85,8 @@ def company_reports(request: Request, entity_id: str):
 @router.post("/companies/{entity_id}/reports/start")
 async def company_report_start(request: Request, entity_id: str, background_tasks: BackgroundTasks):
     require_edit(request)
-    main, entities, _ = context(entity_id)
+    main, entities, company = context(entity_id)
+    entity_id = company["id"]
     enabled, notice = availability(main.INBOX_DIR)
     if not enabled:
         raise HTTPException(503, notice)
@@ -95,11 +103,13 @@ async def company_report_start(request: Request, entity_id: str, background_task
 @router.post("/companies/{entity_id}/reports/{key}/{action}")
 async def company_report_action(request: Request, entity_id: str, key: str, action: str, background_tasks: BackgroundTasks):
     require_edit(request)
-    main, _, _ = context(entity_id)
+    main, entities, company = context(entity_id)
+    entity_id = company["id"]
     form = await request.form()
     try:
         job = research.load(main.INBOX_DIR)["jobs"].get(key)
-        if not job or job["company"]["id"] != entity_id:
+        from app.services.entity_identity import canonical_entity_id
+        if not job or canonical_entity_id(job["company"]["id"], entities=entities, redirects=main.identity_redirects()) != entity_id:
             raise HTTPException(404, "This company research run is unavailable")
         revision = form.get("revision")
         if str(revision) != str(job["revision"]):

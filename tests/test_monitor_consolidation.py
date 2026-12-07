@@ -165,7 +165,7 @@ def test_variety_combined_marks_must_match_the_same_company(workspace, monkeypat
     entities["variety-shared"] = {"id":"variety-shared", "name":"Shared variety", "entity_type":"variety"}
     monkeypatch.setattr(main, "entity_index", lambda: entities)
     monkeypatch.setattr(main, "all_relationships", lambda: [{"subject_id":key,"object_id":"variety-shared","predicate":"grows","status":"active"} for key in ("company-a", "company-b")])
-    monkeypatch.setattr(company_directory.seed_roster, "build_roster", lambda _: [])
+    monkeypatch.setattr(company_directory.seed_roster, "build_roster", lambda _, **kwargs: [])
     company_directory.mark(inbox, entity_id="company-a", action="favorite", value="1", allowed=set(entities))
     company_directory.mark(inbox, entity_id="company-b", action="tier", value="tier1", allowed=set(entities))
     group = personal_digest.edit_list(inbox, action="create", name="Company B", company_ids=["company-b"], allowed_companies=set(entities))

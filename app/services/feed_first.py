@@ -489,9 +489,23 @@ def present_entities(
     record: dict[str, Any],
     entities_by_id: dict[str, dict[str, Any]],
     state: dict[str, Any],
+    *,
+    redirects=None,
+    identity_context=None,
 ) -> list[dict[str, Any]]:
+    from app.services.entity_identity import canonical_entity_id
+    from app.services.company_identity_context import presentation_context
+    from app.services.company_source_scope import links
+
+    context = identity_context if identity_context is not None else presentation_context(entities_by_id, state, redirects)
+    redirects, marks = context["redirects"], context["marks"]
+    linked, _ = links(record, [], entities=entities_by_id, redirects=redirects)
     rows: list[dict[str, Any]] = []
-    for entity_id in record.get("entity_ids") or []:
+    ids = dict.fromkeys(canonical_entity_id(str(value), entities=entities_by_id, redirects=redirects)
+                        for value in record.get("entity_ids") or [])
+    for entity_id in ids:
+        if entity_id not in linked:
+            continue
         entity = entities_by_id.get(str(entity_id)) or {}
         name = entity.get("name") or str(entity_id)
         entity_type = entity.get("entity_type") or "company"
@@ -500,8 +514,8 @@ def present_entities(
                 "id": str(entity_id),
                 "name": name,
                 "entity_type": entity_type,
-                "tier": entity_tier(str(entity_id), state),
-                "favorite": bool((state.get("entity_favorites") or {}).get(str(entity_id))),
+                "tier": entity_tier(str(entity_id), marks),
+                "favorite": bool((marks.get("entity_favorites") or {}).get(str(entity_id))),
                 "verification_status": entity.get("verification_status")
                 or entity.get("status")
                 or "unknown",
@@ -511,6 +525,7 @@ def present_entities(
                 "is_registry": bool(entity.get("is_registry")),
                 "profile_url": f"/entities/{entity_type}/{entity_id}?view=feed",
                 "monogram": _monogram(name),
+                "identity_conflicts": [row for row in marks.get("identity_conflicts") or [] if row.get("entity_id") == entity_id],
             }
         )
     return rows
@@ -616,13 +631,15 @@ def present_item(
     rank: int = 0,
     people_by_id: dict[str, dict[str, Any]] | None = None,
     capture: dict[str, Any] | None = None,
+    redirects=None,
+    identity_context=None,
 ) -> dict[str, Any]:
     from app.services.feed_first_reader import merge_capture
     from app.services.reader_source_links import source_links
 
     record = merge_capture(record, capture)
     item_id = str(record.get("id") or "")
-    entities = present_entities(record, entities_by_id, state)
+    entities = present_entities(record, entities_by_id, state, redirects=redirects, identity_context=identity_context)
     people = present_people(record, people_by_id or {})
     crops = crop_keys(record)
     availability = body_availability(record)
@@ -838,7 +855,12 @@ def _matches(item: dict[str, Any], filters: dict[str, str]) -> bool:
         if not (searching or explicit_muted or entity_lookup):
             return False
     if filters["tier"] and item["highest_tier"] != filters["tier"]:
-        return False
+        held_tiers = {value for entity in item.get("entities") or []
+                      for conflict in entity.get("identity_conflicts") or []
+                      if conflict.get("field") == "entity_tiers"
+                      for value in (conflict.get("values_by_id") or {}).values()}
+        if filters["tier"] not in held_tiers:
+            return False
     if filters["entity"] and filters["entity"] not in {row["id"] for row in item["entities"]}:
         return False
     if filters.get("person") and filters["person"] not in {row["id"] for row in item.get("people") or []}:
@@ -894,6 +916,7 @@ def build_feed(
     disclosure: str | None = None,
     people: list[dict[str, Any]] | None = None,
     captures: dict[str, dict[str, Any]] | None = None,
+    redirects=None,
 ) -> dict[str, Any]:
     today = today or utc_today()
     entities_by_id = (
@@ -901,6 +924,14 @@ def build_feed(
         if isinstance(entities, dict)
         else {str(row.get("id")): row for row in entities if row.get("id")}
     )
+    from app.services.company_identity import canonical_ids, project_state
+    from app.services.company_identity_context import configured_redirects, presentation_context
+    redirects = configured_redirects(redirects)
+    state = project_state(state, entities=entities_by_id, redirects=redirects)
+    context = presentation_context(entities_by_id, state, redirects)
+    filters = dict(filters)
+    if filters.get("entity"):
+        filters["entity"] = canonical_ids([filters["entity"]], entities=entities_by_id, redirects=redirects)[0]
     people_by_id = {str(row.get("id")): row for row in (people or []) if row.get("id")}
     captures = captures or {}
 
@@ -915,6 +946,8 @@ def build_feed(
             rank=rank,
             people_by_id=people_by_id,
             capture=captures.get(item_id),
+            redirects=redirects,
+            identity_context=context,
         )
 
     windowed: list[dict[str, Any]] = []
@@ -1500,11 +1533,17 @@ def set_entity_tier(inbox_dir: Path, *, entity_id: str, tier: str) -> str:
     return tier
 
 
-def statements_for_entity(state: dict[str, Any], entity_id: str) -> list[dict[str, Any]]:
+def statements_for_entity(state: dict[str, Any], entity_id: str, *, entities=None, redirects=None) -> list[dict[str, Any]]:
+    from app.services.company_identity import explicit_mapping
+    from app.services.company_identity_context import configured_redirects
+    from app.services.entity_identity import canonical_entity_id
+    mapping = explicit_mapping(entities, configured_redirects(redirects))
+    resolve = lambda value: canonical_entity_id(value, entities=entities, redirects=mapping)
+    entity_id = resolve(entity_id)
     rows: list[dict[str, Any]] = []
     for group in (state.get("statements") or {}).values():
         for row in group:
-            if entity_id in (row.get("entity_ids") or []) and _is_dossier_eligible(row):
+            if entity_id in {resolve(value) for value in row.get("entity_ids") or []} and _is_dossier_eligible(row):
                 rows.append(row)
     return rows
 

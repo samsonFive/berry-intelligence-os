@@ -20,7 +20,7 @@ ENTITIES = {
 
 @pytest.fixture(autouse=True)
 def no_seed(monkeypatch):
-    monkeypatch.setattr(service.seed_roster, "build_roster", lambda existing: [])
+    monkeypatch.setattr(service.seed_roster, "build_roster", lambda existing, **kwargs: [])
 
 
 def test_catalog_defaults_and_directory_scope_are_not_auto_tiers():
@@ -406,3 +406,54 @@ def test_digest_marks_filter_each_story_not_last_source(tmp_path):
     for filters in ({"list": group}, {"favorites": "1"}):
         result = personal_digest.digest_model(records=records, entities=ENTITIES, state=state, reading={}, params=filters)
         assert [r["id"] for r in result["cards"]] == ["ev-a"]
+
+
+def test_request_data_directory_redirects_preserve_alias_profiles_and_marks(tmp_path, monkeypatch):
+    import json
+    from app import company_routes
+    from starlette.requests import Request
+
+    data_dir, inbox = tmp_path / "data", tmp_path / "private"
+    (data_dir / "configuration").mkdir(parents=True)
+    inbox.mkdir()
+    decisions = [{"retired_id": "company-retired-fixture", "surviving_id": "company-a", "state": "confirmed_duplicate"}]
+    (data_dir / "configuration/entity-identity-redirects.json").write_text(json.dumps({"redirects": decisions}), encoding="utf-8")
+    canonical = ENTITIES["company-a"]
+    retired = {"id": "company-retired-fixture", "name": "Former fixture name", "entity_type": "company", "status": "active"}
+    monkeypatch.setattr(main, "DATA_DIR", data_dir)
+    monkeypatch.setattr(main, "INBOX_DIR", inbox)
+    monkeypatch.setattr(main, "AUTHORING_MODE", True)
+    monkeypatch.setattr(main, "all_entities", lambda: [canonical, retired])
+    monkeypatch.setattr(main, "all_relationships", lambda: [])
+    captured = []
+    def seed_rows(existing, *, redirects):
+        captured.append(redirects)
+        return []
+    monkeypatch.setattr(service.seed_roster, "build_roster", seed_rows)
+    original = {"revision": 2, "website": "https://private-alias.example.org", "people": {"jane": {"name": "Jane from alias", "highlighted": True}}}
+    (inbox / service.PROFILE_FILE).write_text(json.dumps({"version": 1, "profiles": {retired["id"]: original}, "history": []}), encoding="utf-8")
+    state = feed_first.empty_state()
+    state["entity_favorites"] = {retired["id"]: True}
+    state["entity_tiers"] = {retired["id"]: "tier1"}
+    feed_first.save_state(inbox, state)
+    client = TestClient(main.app)
+    page = client.get("/entities/company?favorites=1")
+    assert page.status_code == 200
+    assert 'organization-company-a' in page.text and 'organization-company-retired-fixture' not in page.text
+    assert 'private-alias.example.org' in page.text
+    model = company_routes.profile_context(Request({"type": "http", "path": "/entities/company/company-a", "scheme": "http", "server": ("fixture.local", 80), "query_string": b"tab=people&view=feed&berry=berry-strawberry&berry=berry-blueberry&return_to=%2Fentities%2Fcompany%3Fq%3Dberries", "headers": []}), retired["id"], [canonical])
+    assert model["company"]["id"] == "company-a"
+    assert any(person["name"] == "Jane from alias" for person in model["company_people"])
+    from urllib.parse import parse_qs, urlsplit
+    tab_query = parse_qs(urlsplit(model["tab_hrefs"]["regions"]).query)
+    assert tab_query == {"tab": ["regions"], "berry": ["berry-strawberry", "berry-blueberry"], "return_to": ["/entities/company?q=berries"]}
+    changed = client.post(f"/companies/{retired['id']}/profile", data={"revision": model["profile_override"]["revision"], "website": "https://chosen.example.org", "action": "profile"}, follow_redirects=False)
+    assert changed.status_code == 303 and '/company-a?' in changed.headers['location']
+    saved = service.load_profiles(inbox)
+    assert saved["profiles"][retired["id"]] == original
+    assert saved["profiles"]["company-a"]["website"] == "https://chosen.example.org"
+    result = client.post(f"/companies/{retired['id']}/marks", data={"action": "favorite", "value": "0", "return_to": f"/entities/company/{retired['id']}?tab=people"}, follow_redirects=False)
+    assert result.status_code == 303 and result.headers['location'] == '/entities/company/company-a?tab=people'
+    raw = feed_first.load_state(inbox)
+    assert raw["entity_favorites"][retired["id"]] is True and raw["entity_favorites"]["company-a"] is False
+    assert captured and all(rows == main.identity_redirects() for rows in captured)

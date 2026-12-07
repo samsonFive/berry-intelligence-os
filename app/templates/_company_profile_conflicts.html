@@ -1,0 +1,14 @@
+{% if profile_override.identity_conflicts %}
+<aside class="company-profile-record" aria-label="Saved profile link differences">
+  <h2>Saved links need a choice</h2>
+  <p>Related versions of this identity have different saved links. Your originals and their history are retained. Inspect them, then enter the values you want to use below.</p>
+  <details><summary>Inspect the saved choices</summary>
+    {% for conflict in profile_override.identity_conflicts %}
+    <h3>{{ conflict.field|replace('_', ' ')|capitalize }}</h3><dl>
+    {% for saved_id, saved_value in conflict.values_by_id.items() %}
+      <dt>{{ saved_id }}</dt><dd>{% if saved_value is string %}{{ saved_value or 'Saved as blank' }}{% elif conflict.field == 'socials' %}{% for social in saved_value %}<p>{{ social.platform or social.label }} · {{ social.handle or '' }}{% if social.url %} · {{ social.url }}{% endif %}</p>{% else %}No social links saved{% endfor %}{% else %}{{ saved_value }}{% endif %}</dd>
+    {% endfor %}</dl>
+    {% endfor %}
+  </details>
+</aside>
+{% endif %}

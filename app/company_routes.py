@@ -8,7 +8,10 @@ from fastapi.responses import RedirectResponse
 
 from app.personal_digest_routes import require_edit
 from app.services import company_directory as directory, feed_first, personal_digest
-from app.services.entity_logo_overrides import load_logo_overrides
+from app.services.entity_logo_overrides import load_logo_choices
+from app.services import company_identity
+from app.services.company_identity_context import configured_redirects
+from app.services.company_profile_identity import project_profiles
 
 router = APIRouter()
 
@@ -16,16 +19,17 @@ router = APIRouter()
 def context():
     from app import main
     entities = {row["id"]: row for row in main.living_catalog()}
-    state = feed_first.load_state(main.INBOX_DIR) if main.AUTHORING_MODE else feed_first.empty_state()
+    state = company_identity.project_state(feed_first.load_state(main.INBOX_DIR) if main.AUTHORING_MODE else feed_first.empty_state(), entities=entities, redirects=main.identity_redirects())
     private = directory.load_profiles(main.INBOX_DIR) if main.AUTHORING_MODE else {"profiles": {}, "history": []}
-    logos = load_logo_overrides(main.INBOX_DIR) if main.AUTHORING_MODE else {}
-    rows = directory.catalog(entities, logos=logos, profiles=private["profiles"], state=state)
+    logos = load_logo_choices(main.INBOX_DIR) if main.AUTHORING_MODE else {}
+    rows = directory.catalog(entities, logos=logos, profiles=private["profiles"], state=state, relationships=main.all_relationships(), redirects=main.identity_redirects())
+    private = {**private, "profiles": project_profiles(private["profiles"], entities=entities, redirects=main.identity_redirects())}
     if main.AUTHORING_MODE:
         from app.services.brand_media import entity_media
         media = entity_media(main.INBOX_DIR, rows)
         for key, row in rows.items():
             asset = media.get(key, {}).get('logo')
-            if asset and not logos.get(key):
+            if asset and not row.get("logo_url") and not row.get("logo_conflicts"):
                 row.update(logo_url=asset['image_url'], logo_attribution=asset['attribution'],
                            logo_background=asset.get('background', 'light'))
     return main, entities, state, private, rows
@@ -37,7 +41,7 @@ def company_directory_page(request):
     if request.query_params.getlist("berry_choice"):
         params["berry"] = ",".join(request.query_params.getlist("berry_choice"))
     try:
-        model = directory.directory(rows, state, params)
+        model = directory.directory(rows, state, params, redirects=main.identity_redirects())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     query = model["filters"]
@@ -46,8 +50,14 @@ def company_directory_page(request):
     return main.templates.TemplateResponse(request=request, name="company_directory.html", context={**model, "authoring_mode": main.AUTHORING_MODE, "berries": main.BERRIES})
 
 
-def safe_return(value, entity_id=""):
+def safe_return(value, entity_id="", *, redirects=None):
     parts = urlsplit(value or "")
+    if parts.path.startswith("/entities/"):
+        segments = parts.path.split("/")
+        if len(segments) == 4 and segments[2] in {"company", "brand", "breeding_program"}:
+            canonical = company_identity.canonical_ids([segments[3]], redirects=configured_redirects(redirects))[0]
+            if canonical == entity_id:
+                parts = parts._replace(path=f"/entities/{segments[2]}/{canonical}")
     allowed = {"/global-watchlist", "/entities/company", f"/entities/company/{entity_id}", f"/entities/brand/{entity_id}", f"/entities/breeding_program/{entity_id}"}
     if parts.scheme or parts.netloc or parts.path not in allowed:
         return "/entities/company"
@@ -57,13 +67,14 @@ def safe_return(value, entity_id=""):
 @router.post("/companies/{entity_id}/marks")
 async def company_marks(request: Request, entity_id: str):
     require_edit(request)
-    main, _, _, _, rows = context()
+    main, entities, _, _, rows = context()
+    entity_id = company_identity.canonical_ids([entity_id], entities=entities, redirects=main.identity_redirects())[0]
     form = await request.form()
     try:
-        directory.mark(main.INBOX_DIR, entity_id=entity_id, action=str(form.get("action") or ""), value=str(form.get("value") or ""), allowed=set(rows))
+        directory.mark(main.INBOX_DIR, entity_id=entity_id, action=str(form.get("action") or ""), value=str(form.get("value") or ""), allowed=set(rows), entities=entities, redirects=main.identity_redirects())
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return RedirectResponse(safe_return(str(form.get("return_to") or ""), entity_id), status_code=303)
+    return RedirectResponse(safe_return(str(form.get("return_to") or ""), entity_id, redirects=main.identity_redirects()), status_code=303)
 
 
 @router.post("/companies/lists")
@@ -79,24 +90,25 @@ async def company_lists(request: Request):
                 allowed.update(group["company_ids"])
     try:
         personal_digest.edit_list(main.INBOX_DIR, action=str(form.get("action") or ""), list_id=str(form.get("list_id") or ""),
-                                 name=str(form.get("name") or ""), company_ids=list(form.getlist("company_ids")), allowed_companies=allowed)
+                                 name=str(form.get("name") or ""), company_ids=company_identity.canonical_ids(form.getlist("company_ids"), redirects=main.identity_redirects()), allowed_companies=allowed)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return RedirectResponse(safe_return(str(form.get("return_to") or "")) + "#company-lists", status_code=303)
+    return RedirectResponse(safe_return(str(form.get("return_to") or ""), redirects=main.identity_redirects()) + "#company-lists", status_code=303)
 
 
 @router.post("/companies/{entity_id}/profile")
 async def company_profile_edit(request: Request, entity_id: str):
     require_edit(request)
     main, entities, _, private, rows = context()
+    entity_id = company_identity.canonical_ids([entity_id], entities=entities, redirects=main.identity_redirects())[0]
     if entity_id not in rows:
         raise HTTPException(404, "Company not found")
     from app.services.people_watchlist import discover_people
-    people = directory.people_for(entity_id, entities, main.all_relationships(), discover_people(entities.values()), private["profiles"].get(entity_id) or {})
+    people = directory.people_for(entity_id, entities, main.all_relationships(), discover_people(entities.values()), private["profiles"].get(entity_id) or {}, redirects=main.identity_redirects())
     form = dict(await request.form())
     try:
         directory.edit_profile(main.INBOX_DIR, entity_id=entity_id, payload=form, known_people={p["id"] for p in people},
-                               reviewer=main.session_username(request) or main.review_username() or "")
+                               reviewer=main.session_username(request) or main.review_username() or "", entities=entities, redirects=main.identity_redirects())
     except ValueError as exc:
         raise HTTPException(409 if "changed in another" in str(exc) else 400, str(exc)) from exc
     tab = "people" if form.get("action") in {"person", "hide_person", "restore_person", "restore_contact_version"} else "details"
@@ -108,18 +120,19 @@ def profile_context(request, entity_id, existing):
     from app.services import map_regions, news_workspace
     from app.services.people_watchlist import discover_people
     entities = {row["id"]: row for row in existing}
-    state = feed_first.load_state(main.INBOX_DIR) if main.AUTHORING_MODE else feed_first.empty_state()
+    entity_id = company_identity.canonical_ids([entity_id], entities=entities, redirects=main.identity_redirects())[0]
+    state = company_identity.project_state(feed_first.load_state(main.INBOX_DIR) if main.AUTHORING_MODE else feed_first.empty_state(), entities=entities, redirects=main.identity_redirects())
     private = directory.load_profiles(main.INBOX_DIR) if main.AUTHORING_MODE else {"profiles": {}, "history": []}
-    logos = load_logo_overrides(main.INBOX_DIR) if main.AUTHORING_MODE else {}
-    rows = directory.catalog(entities, logos=logos, profiles=private["profiles"], state=state)
+    logos = load_logo_choices(main.INBOX_DIR) if main.AUTHORING_MODE else {}
+    relations = main.all_relationships()
+    rows = directory.catalog(entities, logos=logos, profiles=private["profiles"], state=state, relationships=relations, redirects=main.identity_redirects())
     company = rows.get(entity_id)
     if not company:
         return {}
-    override = private["profiles"].get(entity_id) or {"revision": 0, "people": {}}
+    override = project_profiles(private["profiles"], entities=entities, redirects=main.identity_redirects()).get(entity_id) or {"revision": 0, "people": {}}
     tab = str(request.query_params.get("tab") or "overview")
     if tab not in {"overview", "news", "intelligence", "varieties", "regions", "people", "details"}:
         tab = "overview"
-    relations = main.all_relationships()
     news, regions = None, []
     # These are separate server-rendered tabs. Retain full News on Overview/News
     # and full location data on Overview/Regions without preparing either model
@@ -134,18 +147,21 @@ def profile_context(request, entity_id, existing):
             news = news_workspace.model(records=records, entities=selector_entities, relationships=relations, facts=main.all_facts(), state=state,
                                         params={"company": entity_id, "window": "", "view": "all", "tz": str(request.query_params.get("tz") or "UTC")})
         if tab in {"overview", "regions"}:
-            regions = [r for r in map_regions.catalog(entities, relations, list(records.values()), map_regions.load(main.INBOX_DIR) if main.AUTHORING_MODE else None) if r["entity_id"] == entity_id]
-    people = directory.people_for(entity_id, entities, relations, discover_people(existing), override)
+            regions = [r for r in map_regions.catalog(entities, relations, list(records.values()), map_regions.load(main.INBOX_DIR) if main.AUTHORING_MODE else None, redirects=main.identity_redirects()) if r["entity_id"] == entity_id]
+    people = directory.people_for(entity_id, entities, relations, discover_people(existing), override, redirects=main.identity_redirects())
     watched, watch_error = False, ""
     if main.AUTHORING_MODE and company.get("canonical") and company.get("entity_type") == "company":
         from app.services.watchlist import is_watched
         try:
-            watched = is_watched(main.INBOX_DIR, "company", entity_id)
+            watched = is_watched(main.INBOX_DIR, "company", entity_id, entities=entities, redirects=main.identity_redirects())
         except ValueError as exc:
             watch_error = str(exc)
-    return {"company": company, "profile_override": override, "company_people": people, "company_rows": rows,
+    preserved_query = [(key, value) for key, value in request.query_params.multi_items() if key not in {"view", "tab"}]
+    tab_base = request.url.path if request.query_params.get("return_to") else ""
+    tab_hrefs = {key: tab_base + "?" + urlencode([*preserved_query, ("tab", key)]) for key in ("overview", "news", "intelligence", "varieties", "regions", "people", "details")}
+    return {"company": company, "profile_override": override, "company_people": people, "company_rows": rows, "tab_hrefs": tab_hrefs,
             "is_subject_watched": watched, "subject_watch_error": watch_error,
-            "profile_history": directory.profile_history_rows(private["history"], entity_id),
+            "profile_history": directory.profile_history_rows(private["history"], entity_id, entities=entities, redirects=main.identity_redirects()),
             **research_context(main, entity_id, override, people, tab),
             "profile_regions": regions,
             "company_news_model": news, "tiers": directory.TIERS, "lists": personal_digest.company_lists(state), "tab": tab,
@@ -159,7 +175,7 @@ def research_context(main, entity_id, override, people, tab):
     from app.services import company_profile_research as research
     try:
         jobs = [research.view(j, override, known_people=people) for j in research.load(main.INBOX_DIR)["jobs"].values()
-                if j["company"]["id"] == entity_id]
+                if company_identity.canonical_ids([j["company"]["id"]], redirects=main.identity_redirects()) == [entity_id]]
         jobs.sort(key=lambda j: j["created_at"], reverse=True)
         return {"profile_research_jobs": jobs, "profile_research_token": uuid4().hex, "profile_research_error": ""}
     except ValueError as exc:
@@ -184,16 +200,17 @@ def research_redirect(rows, entity_id, form, notice=""):
 async def company_research_start(request: Request, entity_id: str, background_tasks: BackgroundTasks):
     require_edit(request)
     main, entities, _, private, rows = context()
+    entity_id = company_identity.canonical_ids([entity_id], entities=entities, redirects=main.identity_redirects())[0]
     if entity_id not in rows:
         raise HTTPException(404, "Company not found")
     form = dict(await request.form())
     from app.services import company_profile_research as research
     # Fresh PUBLIC projection: the private website, contacts and annotations
     # are deliberately excluded from what is sent to the research service.
-    public_company = directory.catalog(entities)[entity_id]
+    public_company = directory.catalog(entities, redirects=main.identity_redirects())[entity_id]
     try:
         job, created = research.reserve(main.INBOX_DIR, public_company, str(form.get("token") or ""),
-                                        profile_revision=(private["profiles"].get(entity_id) or {}).get("revision", 0))
+                                        profile_revision=(private["profiles"].get(entity_id) or {}).get("revision", 0), redirects=main.identity_redirects(), entities=entities)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if created:
@@ -207,12 +224,13 @@ async def company_research_action(request: Request, entity_id: str, key: str, ac
     from app.services import company_profile_research as research
     from app.services.ai_gateway.perplexity_deep_research import ResearchError
     main, entities, _, private, rows = context()
+    entity_id = company_identity.canonical_ids([entity_id], entities=entities, redirects=main.identity_redirects())[0]
     if entity_id not in rows:
         raise HTTPException(404, "Company not found")
     form = dict(await request.form())
     try:
         job = research.load(main.INBOX_DIR)["jobs"].get(key)
-        if not job or job["company"]["id"] != entity_id:
+        if not job or company_identity.canonical_ids([job["company"]["id"]], redirects=main.identity_redirects()) != [entity_id]:
             raise HTTPException(404, "This company research run is unavailable")
         if action == "resume":
             if job["status"] != "requested":
@@ -239,14 +257,14 @@ async def company_research_action(request: Request, entity_id: str, key: str, ac
                 raise ValueError("This run has no active research reference to check or stop")
         elif action == "dismiss":
             research.dismiss(main.INBOX_DIR, key, str(form.get("proposal_id") or ""), revision=form.get("job_revision"),
-                             reviewer=main.session_username(request) or main.review_username() or "")
+                             reviewer=main.session_username(request) or main.review_username() or "", redirects=main.identity_redirects(), entities=entities)
         elif action == "accept":
             from app.services.people_watchlist import discover_people
             people = directory.people_for(entity_id, entities, main.all_relationships(), discover_people(entities.values()),
-                                          private["profiles"].get(entity_id) or {})
+                                          private["profiles"].get(entity_id) or {}, redirects=main.identity_redirects())
             research.accept(main.INBOX_DIR, key, str(form.get("proposal_id") or ""), profile_revision=form.get("revision"),
                             replace=form.get("replace") == "yes", current_socials=rows[entity_id]["socials"], known_people=people,
-                            reviewer=main.session_username(request) or main.review_username() or "")
+                            reviewer=main.session_username(request) or main.review_username() or "", redirects=main.identity_redirects(), entities=entities)
         else:
             raise HTTPException(404, "This research action is unavailable")
     except ValueError as exc:

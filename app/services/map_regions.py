@@ -12,6 +12,9 @@ from uuid import uuid4
 from app.services.analyst_state_io import atomic_json, serialized_write
 from app.services.geography_hierarchy import resolve_geography_scope
 from app.services.feed_first_reader import is_public_http_url
+from app.services.company_identity import explicit_mapping
+from app.services.company_identity_context import configured_redirects
+from app.services.entity_identity import canonical_entity_id
 
 
 def public_source_url(value):
@@ -41,30 +44,44 @@ def load(inbox_dir):
     return value
 
 
-def supporting_sources(entity_id, records, relationships, facts=()):
+def organization_resolver(entities=None, redirects=None):
+    """Project explicit company identities only; leave geographic scope alone."""
+    entities = entities or {}
+    mapping = explicit_mapping(entities, configured_redirects(redirects))
+    def resolve(value):
+        resolved = canonical_entity_id(value, entities=entities, redirects=mapping)
+        return resolved if entities.get(resolved, {}).get("entity_type") == "company" else value
+    return resolve
+
+
+def supporting_sources(entity_id, records, relationships, facts=(), *, entities=None, redirects=None):
     """Metadata only. A linked source is a reading aid, never a location edge."""
-    support = {key for rel in relationships if rel.get("subject_id") == entity_id
+    resolve = organization_resolver(entities, redirects)
+    entity_id = resolve(entity_id)
+    support = {key for rel in relationships if resolve(rel.get("subject_id")) == entity_id
                for key in rel.get("evidence_ids", [])}
-    support.update(key for fact in facts if fact.get("status") == "active" and entity_id in (fact.get("entity_ids") or [])
+    support.update(key for fact in facts if fact.get("status") == "active" and entity_id in map(resolve, fact.get("entity_ids") or [])
                    for key in fact.get("evidence_ids", []))
     fields = ("id", "title", "status", "summary", "published_date", "source_name", "source_url", "entity_ids", "company_ids", "geography_ids")
     return sorted([{key: row[key] for key in fields if key in row} for row in records if row.get("id") in support
-                   or entity_id in (row.get("entity_ids") or []) or entity_id in (row.get("company_ids") or [])],
+                   or entity_id in map(resolve, row.get("entity_ids") or []) or entity_id in map(resolve, row.get("company_ids") or [])],
                   key=lambda row: (row.get("published_date") or "", row.get("id") or ""), reverse=True)
 
 
-def prepare_from_source(entity_id, *, source_id="", fact_id="", entities, records, relationships, facts=()):
+def prepare_from_source(entity_id, *, source_id="", fact_id="", entities, records, relationships, facts=(), redirects=None):
     """Prepare a new unsaved annotation, preserving the source's literal summary.
 
     Place mentions are offered as choices only: company offices, sale markets,
     patent territories and co-mentions cannot establish growing/operating scope.
     Neither publication date nor an active Fact becomes a location effective date.
     """
-    statements = {f["id"]: f for f in facts if f.get("status") == "active" and entity_id in (f.get("entity_ids") or [])}
+    resolve = organization_resolver(entities, redirects)
+    entity_id = resolve(entity_id)
+    statements = {f["id"]: f for f in facts if f.get("status") == "active" and entity_id in map(resolve, f.get("entity_ids") or [])}
     fact = statements.get(fact_id) if fact_id else None
     if fact_id and not fact:
         raise ValueError("Choose a reviewed statement linked to this profile")
-    sources = {r["id"]: r for r in supporting_sources(entity_id, records, relationships, facts)}
+    sources = {r["id"]: r for r in supporting_sources(entity_id, records, relationships, facts, entities=entities, redirects=redirects)}
     if fact and not source_id:
         source_id = next((key for key in fact.get("evidence_ids", []) if key in sources), "")
     source = sources.get(source_id) if source_id else None
@@ -91,11 +108,12 @@ def prepare_from_source(entity_id, *, source_id="", fact_id="", entities, record
                       "activity": "", "geography_id": "", "observed_on": "", "locality": "", "notes": ""}}
 
 
-def catalog(entities, relationships, records, private=None):
+def catalog(entities, relationships, records, private=None, *, redirects=None):
+    resolve = organization_resolver(entities, redirects)
     records = {r["id"]: r for r in records if r.get("id")}
     rows = {}
     for rel in relationships:
-        actor, place = entities.get(rel.get("subject_id"), {}), entities.get(rel.get("object_id"), {})
+        actor, place = entities.get(resolve(rel.get("subject_id")), {}), entities.get(rel.get("object_id"), {})
         kind = actor.get("entity_type")
         if kind not in ACTIVITIES or place.get("entity_type") != "geography":
             continue
@@ -107,6 +125,7 @@ def catalog(entities, relationships, records, private=None):
             continue
         support = [records[eid] for eid in rel.get("evidence_ids", []) if eid in records]
         rows[key] = {"id": key, "entity_id": actor["id"], "geography_id": place["id"],
+                     "identity_source_entity_id": rel.get("subject_id"),
                      "activity": "Operations (unspecified)" if kind == "company" else "Trial" if predicate == "trials" else "Growing (unspecified)",
                      "status": rel["status"], "observed_on": rel.get("effective_date") or "", "source_date": "",
                      "source_id": support[0]["id"] if support else "", "source_url": public_source_url(support[0].get("source_url")) if support else "",
@@ -117,7 +136,7 @@ def catalog(entities, relationships, records, private=None):
         if row.get("removed"):
             rows.pop(key, None)
         else:
-            rows[key] = {**row, "basis": "User annotation · not reviewed"}
+            rows[key] = {**row, "entity_id": resolve(row.get("entity_id")), "identity_source_entity_id": row.get("identity_source_entity_id") or row.get("entity_id"), "basis": "User annotation · not reviewed"}
     result = []
     for row in rows.values():
         actor, place = entities.get(row.get("entity_id"), {}), entities.get(row.get("geography_id"), {})
@@ -166,9 +185,11 @@ def scoped(rows, query, relationships, state, *, kind, company="", list_id="", t
 
 
 @serialized_write
-def edit(inbox_dir, *, payload, entities, relationships, records, facts=(), reviewer=""):
+def edit(inbox_dir, *, payload, entities, relationships, records, facts=(), reviewer="", redirects=None):
+    resolve = organization_resolver(entities, redirects)
+    payload = {**payload, "entity_id": resolve(payload.get("entity_id"))}
     state = load(inbox_dir)
-    rows = {row["id"]: row for row in catalog(entities, relationships, records, state)}
+    rows = {row["id"]: row for row in catalog(entities, relationships, records, state, redirects=redirects)}
     key = str(payload.get("id") or "")
     research_origin = None
     if payload.get("research_job") or payload.get("research_proposal"):
@@ -177,7 +198,7 @@ def edit(inbox_dir, *, payload, entities, relationships, records, facts=(), revi
         from app.services.region_source_research import get_proposal
         job, proposal, prepared = get_proposal(inbox_dir, str(payload.get("entity_id") or ""), str(payload.get("research_job") or ""),
                                                str(payload.get("research_proposal") or ""), entities=entities, records=records,
-                                               relationships=relationships, facts=facts)
+                                               relationships=relationships, facts=facts, redirects=redirects)
         suggestion_key = "region-suggestion-" + proposal["id"]
         if suggestion_key in state["entries"]:
             existing = state["entries"][suggestion_key]
@@ -221,18 +242,18 @@ def edit(inbox_dir, *, payload, entities, relationships, records, facts=(), revi
             dates[field] = value
         source_id = str(payload.get("source_id") or "")
         fact_id = str(payload.get("fact_id") or "")
-        fact = next((f for f in facts if f.get("id") == fact_id and f.get("status") == "active" and entity_id in (f.get("entity_ids") or [])), None) if fact_id else None
+        fact = next((f for f in facts if f.get("id") == fact_id and f.get("status") == "active" and entity_id in map(resolve, f.get("entity_ids") or [])), None) if fact_id else None
         if fact_id and not fact:
             raise ValueError("Choose a reviewed statement linked to this profile")
         if fact and not source_id:
             source_id = next((key for key in fact.get("evidence_ids", []) if any(r.get("id") == key for r in records)), "")
         linked = next((r for r in records if r.get("id") == source_id), None) if source_id else None
-        relationship_sources = {eid for rel in relationships if rel.get("subject_id") == entity_id for eid in rel.get("evidence_ids", [])}
+        relationship_sources = {eid for rel in relationships if resolve(rel.get("subject_id")) == entity_id for eid in rel.get("evidence_ids", [])}
         if fact:
             if source_id and source_id not in fact.get("evidence_ids", []):
                 raise ValueError("Supporting source must belong to the selected statement")
             relationship_sources.update(fact.get("evidence_ids", []))
-        if source_id and (not linked or entity_id not in (linked.get("entity_ids") or []) and entity_id not in (linked.get("company_ids") or []) and source_id not in relationship_sources):
+        if source_id and (not linked or entity_id not in map(resolve, linked.get("entity_ids") or []) and entity_id not in map(resolve, linked.get("company_ids") or []) and source_id not in relationship_sources):
             raise ValueError("Choose a source linked to this profile")
         source_url = str(payload.get("source_url") or "").strip()
         if source_url and public_source_url(source_url) != source_url:
@@ -247,9 +268,11 @@ def edit(inbox_dir, *, payload, entities, relationships, records, facts=(), revi
                "locality": str(payload.get("locality") or "").strip()[:120], "notes": notes, **dates}
         if research_origin or (old or {}).get("research_origin"):
             row["research_origin"] = research_origin or deepcopy(old["research_origin"])
+        if (old or {}).get("identity_source_entity_id"):
+            row["identity_source_entity_id"] = old["identity_source_entity_id"]
     row["revision"] = (old or {}).get("revision", 0) + 1
     row["updated_at"] = datetime.now(UTC).isoformat(timespec="seconds")
-    state["history"].append({"action": action, "before": old, "after": row.copy(), "reviewer": reviewer, "at": row["updated_at"]})
+    state["history"].append({"action": action, "before": deepcopy(state["entries"].get(key) or old), "after": row.copy(), "reviewer": reviewer, "at": row["updated_at"]})
     state["entries"][key] = row
     atomic_json(Path(inbox_dir) / FILENAME, state)
     return row

@@ -52,7 +52,9 @@ import re
 from typing import Any, Callable
 
 from app.repositories.base import DuplicateRecord
-from app.services.entity_identity import berry_scopes_disjoint, match_named_entity, recorded_berry_ids
+from app.services.entity_identity import berry_scopes_disjoint, canonical_entity_id, living_entities, match_named_entity, recorded_berry_ids
+from app.services.company_identity import canonical_ids, explicit_mapping
+from app.services.company_identity_context import configured_redirects
 from app.services.evidence_claim_review import prepare_candidate_proposition
 from app.services.review_events import EventAppendResult, append_review_event, remove_created_event
 from app.services.source_completeness import source_completeness
@@ -173,6 +175,7 @@ class ReviewPublishService:
         restore_draft_attachments: Callable[[str, str, list[dict[str, str]]], None],
         delete_draft: Callable[[str], None],
         review_events_inbox: Path | None = None,
+        identity_redirects=None,
     ) -> None:
         self._repos = repositories
         self._unit_of_work_factory = unit_of_work_factory
@@ -183,6 +186,7 @@ class ReviewPublishService:
         self._restore_draft_attachments = restore_draft_attachments
         self._delete_draft = delete_draft
         self._review_events_inbox = review_events_inbox
+        self._identity_redirects = identity_redirects
 
     def publish(self, request: PublishRequest) -> PublishResult:
         if request.catalog_variety_scope is not None:
@@ -193,23 +197,34 @@ class ReviewPublishService:
                 return PublishResult(schema_errors=["Keep catalog source review scoped to its checked variety name and berry."])
         # --- entity match-or-create -----------------------------------
         entities_idx = {e["id"]: e for e in self._repos.entities.list() if e.get("id")}
-        existing_ids = set(entities_idx.keys())
+        redirects = explicit_mapping(entities_idx, configured_redirects(self._identity_redirects))
+        existing_ids = set(entities_idx) | set(redirects)
         entity_ids: list[str] = []
         new_entity_ids: set[str] = set()
         name_to_id: dict[str, str] = {}
         entities_by_id: dict[str, dict[str, Any]] = deepcopy(entities_idx)
+        matching_by_id = deepcopy(entities_idx)
 
-        missing_existing_ids = [value for value in request.existing_entity_ids if value not in entities_idx]
+        missing_existing_ids = [value for value in request.existing_entity_ids
+                                if canonical_entity_id(value, entities=entities_idx, redirects=redirects) not in entities_idx]
         if missing_existing_ids:
             return PublishResult(schema_errors=[
                 "Linked entity IDs no longer resolve: " + ", ".join(sorted(missing_existing_ids))
             ])
-        entity_ids.extend(request.existing_entity_ids)
+        entity_ids.extend(canonical_ids(request.existing_entity_ids, entities=entities_idx, redirects=redirects))
+        # Retired labels remain valid search terms for their explicit survivor.
+        # The alias union is a matching projection, never an edit to the source.
+        for old_id, old in entities_idx.items():
+            survivor_id = canonical_entity_id(old_id, entities=entities_idx, redirects=redirects)
+            if survivor_id != old_id and survivor_id in matching_by_id:
+                survivor = matching_by_id[survivor_id]
+                survivor["aliases"] = list(dict.fromkeys([*(survivor.get("aliases") or []),
+                    *[label for label in [old.get("name"), *(old.get("aliases") or [])] if label and label != survivor.get("name")]]))
 
         for entity_type, names in request.all_entity_names_by_type.items():
             for name in names:
                 scoped = entity_type == "variety" and request.catalog_variety_scope is not None
-                matched, ambiguous = match_named_entity(name, entity_type, list(entities_by_id.values()),
+                matched, ambiguous = match_named_entity(name, entity_type, living_entities(list(matching_by_id.values()), redirects=redirects),
                     berry_id=request.catalog_variety_scope[1] if scoped else "")
                 if ambiguous:
                     return PublishResult(schema_errors=[
@@ -244,10 +259,12 @@ class ReviewPublishService:
                     "attributes": {},
                 }
                 entities_by_id[entity_id] = new_entity
+                matching_by_id[entity_id] = new_entity
                 new_entity_ids.add(entity_id)
                 name_to_id[name] = entity_id
                 entity_ids.append(entity_id)
 
+        entity_ids = list(dict.fromkeys(entity_ids))
         evidence_id = request.draft_id
 
         # --- Facts ------------------------------------------------------

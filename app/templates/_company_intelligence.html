@@ -1,0 +1,52 @@
+{% set intelligence = company_intelligence %}
+<div class="company-intelligence" data-company-intelligence>
+  <header class="company-intelligence-intro">
+    <p class="eyebrow">THE RESEARCH RECORD</p>
+    <h2>What the platform knows</h2>
+    <p>Stored analysis, recorded facts and the sources behind them. Review status belongs to each record; profile edits remain separate.</p>
+    <nav aria-label="Intelligence on this page"><a href="#company-analysis">Analysis · {{ intelligence.assessments|length + intelligence.signals|length }}</a><a href="#intelligence-timeline">History</a><a href="#company-facts">Facts · {{ intelligence.facts|length }}</a><a href="#company-sources">Sources · {{ intelligence.sources|length }}</a><a href="#company-research-detail">Research detail</a></nav>
+  </header>
+
+  <section id="company-analysis" class="company-intelligence-section">
+    <p class="eyebrow">INTERPRETATION</p><h2>Assessments & signals</h2>
+    {% for row in intelligence.assessments %}
+    <article class="company-research-row"><p class="company-record-meta">Assessment · {{ 'AI proposed' if row.ai_proposed else ('Reviewed' if row.reviewer else 'Review not recorded') }}{% if row.confidence %} · {{ row.confidence }} confidence{% endif %}{% if row.status %} · {{ row.status }}{% endif %}</p><h3><a href="/assessments/{{ row.id }}">{{ row.title }}</a></h3>{% if row.why_it_matters %}<p>{{ row.why_it_matters }}</p>{% endif %}{% if row.reviewer %}<small>Reviewer: {{ row.reviewer }}</small>{% endif %}</article>
+    {% endfor %}
+    {% for row in intelligence.signals %}
+    <article class="company-research-row"><p class="company-record-meta">Signal · {{ row.status or 'Status not recorded' }}{% if row.strength %} · {{ row.strength }}{% endif %}</p><h3><a href="/signals/{{ row.id }}">{{ row.title }}</a></h3>{% if row.why_it_might_matter %}<p>{{ row.why_it_might_matter }}</p>{% endif %}</article>
+    {% endfor %}
+    {% if not intelligence.assessments and not intelligence.signals %}<p class="company-muted">No stored assessment or signal is linked to this identity. Captured sources and recorded facts remain available below.</p>{% endif %}
+    {% if intelligence.recommendations %}<h3>Recommendations</h3><ul>{% for row in intelligence.recommendations %}<li><a href="/recommendations/{{ row.id }}">{{ row.title }}</a> · {{ row.status }}</li>{% endfor %}</ul>{% endif %}
+  </section>
+
+  {% if authoring_mode and company_review_work %}
+  {% set pending = company_review_work.signals %}
+  {% set pending_count = pending.emerging|length + pending.confirmed|length + pending.deferred|length %}
+  <aside id="company-review-work" class="company-intelligence-section company-review-work" aria-label="Company review work">
+    <p class="eyebrow">REVIEW WORK</p><h2>Patterns to examine</h2>
+    <p class="company-muted">Signal candidates and derived competitive moves remain separate from stored analysis. Confirming a candidate does not publish a trusted Signal.</p>
+    <details{% if pending_count %} open{% endif %}><summary>Open signal candidates · {{ pending_count }} <small>({{ pending.emerging|length }} emerging · {{ pending.confirmed|length }} confirmed · {{ pending.deferred|length }} deferred)</small></summary>
+      {% if pending_count %}<div class="company-table-scroll company-review-table"><table class="company-table"><thead><tr><th>Candidate</th><th>Review state</th><th>Support</th></tr></thead><tbody>
+      {% for group in ['emerging', 'confirmed', 'deferred'] %}{% for item in pending[group] %}<tr><th><a href="{{ item.href }}?return_to={{ ('/entities/company/' ~ entity_id ~ '?tab=intelligence#company-review-work')|urlencode }}">{{ item.label }}</a></th><td>{{ item.status_label or item.status }}<small>Untrusted candidate</small></td><td>{{ item.support_label }}{% if item.supporting_evidence_ids %}<details><summary>Supporting sources</summary>{% for evidence_id in item.supporting_evidence_ids %}<p><a href="/reader?item={{ evidence_id|urlencode }}" data-open-reader data-item-id="{{ evidence_id }}">Source {{ loop.index }}</a></p>{% endfor %}</details>{% endif %}</td></tr>{% endfor %}{% endfor %}
+      </tbody></table></div>{% else %}<p class="company-muted">No open signal candidate currently names this company as its primary subject.</p>{% endif %}
+      <p><a href="/signals/review">Open the signal review queue →</a></p>
+    </details>
+    <nav class="company-review-links" aria-label="Company research tasks"><a href="{{ company_review_work.moves_href }}">Competitive moves & chronology →<small>Derived from Radar developments · live / unreviewed; inspect sources and existing review controls</small></a><a href="{{ company_review_work.pulse_href }}">Competitor Pulse →<small>Company monitoring and review work</small></a><a href="{{ company_review_work.report_href }}">Create a 90-day report →<small>Open this company in Report Builder</small></a></nav>
+  </aside>
+  {% endif %}
+
+  {% if intelligence.related %}<section class="company-intelligence-section" id="company-relationships"><p class="eyebrow">ORGANIZATION & NETWORK</p><h2>Recorded company relationships</h2><ul class="company-relationship-rows">{% for row in intelligence.related %}<li><p>{% if row.incoming %}<a href="{{ row.href }}">{{ row.other.display_name or row.other.name }}</a> {{ row.predicate|replace('_', ' ') }} {{ name }}{% else %}{{ name }} {{ row.predicate|replace('_', ' ') }} <a href="{{ row.href }}">{{ row.other.display_name or row.other.name }}</a>{% endif %}</p><small>{{ row.other.entity_type|replace('_', ' ') }} · {{ row.status or 'Status not recorded' }}{% if row.confidence %} · {{ row.confidence }} confidence{% endif %}{% if row.effective_date %} · {{ row.effective_date }}{% endif %}{% for evidence_id in row.evidence_ids or [] %} · <a href="/reader?item={{ evidence_id|urlencode }}" data-open-reader data-item-id="{{ evidence_id }}">Source {{ loop.index }}</a>{% endfor %}</small></li>{% endfor %}</ul></section>{% endif %}
+
+  <div class="company-intelligence-section company-history">{% include '_intelligence_timeline.html' %}</div>
+
+  <section class="company-intelligence-section" id="company-facts"><p class="eyebrow">RECORDED FINDINGS</p><h2>Facts & claims</h2>
+  {% for row in intelligence.facts %}<article class="company-research-row"><p class="company-record-meta">{{ (row.classification or 'Fact')|capitalize }} · {{ row.status or 'Status not recorded' }}{% if row.confidence %} · {{ row.confidence }} confidence{% endif %}</p><p>{{ row.statement }}</p><small>{% if row.reviewer %}Reviewer: {{ row.reviewer }} · {% endif %}{{ row.event_date or row.created_at or 'Date not recorded' }}{% for evidence_id in row.evidence_ids or [] %} · <a href="/reader?item={{ evidence_id|urlencode }}" data-open-reader data-item-id="{{ evidence_id }}">Source {{ loop.index }}</a>{% endfor %}</small></article>{% else %}<p class="company-muted">No stored fact or claim is linked to this identity.</p>{% endfor %}
+  </section>
+
+  <section class="company-intelligence-section" id="company-sources"><p class="eyebrow">SOURCE INVENTORY</p><h2>Captured sources <small>{{ intelligence.sources|length }}</small></h2><p class="company-muted">Includes unreviewed material. A company association or a reviewed source mention identifies coverage; neither approves a claim.</p>
+  <div class="company-source-list">{% for row in intelligence.sources %}<article class="company-research-row"><p class="company-record-meta">{{ row.published_date or 'Publication date unknown' }} · {{ row.source_name or 'Source not named' }} · {{ (row.source_type or row.record_type or 'source')|replace('_', ' ') }}</p><h3><a href="{{ row.reader_href }}" data-open-reader data-item-id="{{ row.id }}">{{ row.title or row.id }}</a></h3>{% if row.source_summary %}<p>{{ row.source_summary|truncate(300) }}</p>{% endif %}<small>{{ row.review_label }}{% if row.status %} · {{ row.status }}{% endif %}{% if row.review_state %} · {{ row.review_state|replace('_', ' ') }}{% endif %} · {{ row.match_basis }}{% if row.source_url %} · <a href="{{ row.source_url }}" target="_blank" rel="noopener noreferrer">Original source ↗</a>{% endif %}</small></article>{% else %}<p class="company-muted">No source is currently associated with this identity.</p>{% endfor %}</div>
+  </section>
+
+  {% if intelligence.strategic_questions %}<section class="company-intelligence-section"><h2>Strategic questions</h2><ul>{% for row in intelligence.strategic_questions %}<li><a href="/strategic-questions/{{ row.id }}">{{ row.title }}</a></li>{% endfor %}</ul></section>{% endif %}
+  <details class="company-intelligence-section company-research-detail" id="company-research-detail"><summary>Research detail, questions & reviewed statements</summary><p class="company-muted">This statement-based research record complements the stored assessments and source inventory above.</p><div class="company-dossier" data-feed-first data-feed-first-entity data-entity-id="{{ entity_id }}">{% include '_company_dossier_sections.html' %}</div></details>
+</div>

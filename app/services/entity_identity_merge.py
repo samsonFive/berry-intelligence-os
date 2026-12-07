@@ -98,8 +98,7 @@ def merge_canonical_entities(
     retired["aliases"] = list(retired.get("aliases") or [])
 
     rewritten_relationships: list[dict[str, Any]] = []
-    seen_rel: set[tuple[str, str, str]] = set()
-    dropped_relationship_ids: list[str] = []
+    relationship_groups: dict[tuple[str, str, str], list[str]] = {}
     for rel in relationships:
         updated = rewrite_record_entity_ids(deepcopy(rel), mapping)
         key = (
@@ -107,11 +106,11 @@ def merge_canonical_entities(
             str(updated.get("predicate") or ""),
             str(updated.get("object_id") or ""),
         )
-        if key in seen_rel:
-            if updated.get("id"):
-                dropped_relationship_ids.append(str(updated["id"]))
-            continue
-        seen_rel.add(key)
+        # A triple is not a relationship identity. Different records can carry
+        # different evidence, dates, territory, qualifications or status, and
+        # their IDs may be referenced by other stores. Keep every record: even
+        # apparently identical rows must not lose their original audit IDs.
+        relationship_groups.setdefault(key, []).append(str(updated.get("id") or ""))
         rewritten_relationships.append(updated)
 
     survivor["relationship_ids"] = [
@@ -134,7 +133,11 @@ def merge_canonical_entities(
         "reason": reason,
         "aliases_preserved": aliases,
         "relationships_rewritten": len(rewritten_relationships),
-        "duplicate_relationships_dropped": dropped_relationship_ids,
+        "duplicate_relationships_dropped": [],
+        "coincident_relationships_preserved": [
+            {"subject_id": key[0], "predicate": key[1], "object_id": key[2], "relationship_ids": ids}
+            for key, ids in relationship_groups.items() if len(ids) > 1
+        ],
         "canonical_retired_resolves_to": canonical_entity_id(
             retired_id, entities=rewritten_entities, redirects=[{
                 "retired_id": retired_id,
