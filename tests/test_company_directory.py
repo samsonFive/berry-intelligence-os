@@ -358,17 +358,27 @@ def test_company_secondary_research_keeps_destinations_and_public_boundary(tmp_p
     navigation.feed(html)
     if authoring and not static:
         assert navigation.menu is not None and 'open' not in navigation.menu
-        expected_destinations = ['/workspaces?entity=company-planasa', '/social?entity=company-planasa',
-                                 '/landscapes/explorer?countries=&focus=company-planasa']
-        if native_return:
-            for href, expected in zip(navigation.destinations, expected_destinations, strict=True):
-                actual, previous = urlsplit(href), urlsplit(expected)
-                assert actual.path == previous.path
-                parameters = parse_qs(actual.query, keep_blank_values=True)
+        expected_destinations = {
+            '/entities/company/compare': {'ids': ['company-planasa']},
+            '/workspaces': {'entity': ['company-planasa']},
+            '/social': {'entity': ['company-planasa']},
+            '/landscapes/explorer': {'countries': [''], 'focus': ['company-planasa']},
+        }
+        private_destinations = {'/workspaces', '/social', '/landscapes/explorer'}
+        actual_destinations = {}
+        for href in navigation.destinations:
+            actual = urlsplit(href)
+            assert not actual.scheme and not actual.netloc and not actual.fragment
+            assert actual.path not in actual_destinations  # no duplicated task links
+            parameters = parse_qs(actual.query, keep_blank_values=True)
+            if native_return and actual.path in private_destinations:
                 assert parameters.pop('return_to') == [destination]
-                assert parameters == parse_qs(previous.query, keep_blank_values=True)
-        else:
-            assert navigation.destinations == expected_destinations
+            else:
+                # Compare remains a canonical company task; private research
+                # links additionally retain the originating investigation.
+                assert 'return_to' not in parameters
+            actual_destinations[actual.path] = parameters
+        assert actual_destinations == expected_destinations
         assert navigation.workspace_hook and navigation.workspace_items
     else:
         assert navigation.menu is None and not navigation.destinations
