@@ -193,7 +193,7 @@ def platform(monkeypatch, tmp_path):
     monkeypatch.setattr(main, 'unified_information', lambda **kwargs: list(records.values()))
     monkeypatch.setattr(main, 'all_relationships', lambda: [{'subject_id': 'company-a', 'object_id': 'variety-a', 'predicate': 'develops', 'status': 'active'}])
     from app.services import company_directory
-    monkeypatch.setattr(company_directory.seed_roster, 'build_roster', lambda _: [])
+    monkeypatch.setattr(company_directory.seed_roster, 'build_roster', lambda _, **kwargs: [])
     with personal_scope.bind('primary', 'primary'):
         saved = feed_first.load_state(main.INBOX_DIR)
         saved['decisions'] = {key: {'saved': True} for key in records}

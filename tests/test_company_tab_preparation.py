@@ -48,8 +48,9 @@ def test_only_visible_tab_prepares_news_and_regions(tmp_path,monkeypatch,tab,wan
         calls.append('news');return news
     monkeypatch.setattr(news_workspace,'model',news_model)
     regions=[{'entity_id':company['id'],'country':'New Zealand'},{'entity_id':'other','country':'Elsewhere'}]
-    def locations(entities,relations,records,overlay):
+    def locations(entities,relations,records,overlay,**kwargs):
         assert wants_regions and records==[record]
+        assert kwargs['redirects'] == main.identity_redirects()
         calls.append('regions');return regions
     monkeypatch.setattr(map_regions,'catalog',locations)
     request=Request({'type':'http','method':'GET','path':company['profile_url'],

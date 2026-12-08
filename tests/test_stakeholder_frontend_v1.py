@@ -99,9 +99,9 @@ def test_company_page_humanizes_roles() -> None:
     assert page.status_code == 200
     html = page.text
     assert "genetics_licensor" not in html
-    assert "What changed" in html
-    assert "v2-company" in html
-    assert 'class="sh-page' in html
+    assert "Intelligence timeline" in html
+    assert 'data-company-profile' in html
+    assert 'data-company-intelligence' in html
 
 
 def test_reports_empty_has_primary_build_action(monkeypatch, tmp_path) -> None:

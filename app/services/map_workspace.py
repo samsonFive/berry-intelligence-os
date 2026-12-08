@@ -29,7 +29,7 @@ def snapshot_regions(query, entities, relationships, records, state, params, *, 
     return [{**row, 'source_date': row.get('source_date') or sources.get(row.get('source_id'), {}).get('published_date') or ''}
             for kind in kinds for row in map_regions.scoped(rows, query, relationships, state, kind=kind,
             company=filters["company"], list_id=filters["list"], tier=filters["tier"], favorites=filters["favorites"],
-            status=status, activity=activity, entity_id=entity_id, as_of=as_of)]
+            status=status, activity=activity, entity_id=entity_id, as_of=as_of, entities=entities)]
 
 
 def statistics(query, entities, records, relationships=(), *, inbox_dir=None, authoring=False):
@@ -109,10 +109,10 @@ def model(*, query, records, entities, relationships, berries, facts, state, par
     catalog = map_regions.catalog(entities, relationships, records, private)
     kind = "variety" if layer == "varieties" else "company"
     rows = map_regions.scoped(catalog, query, relationships, state, kind=kind, company=news["filters"]["company"],
-                             list_id=news["filters"]["list"], tier=news["filters"]["tier"], favorites=news["filters"]["favorites"], status=status, activity=activity, entity_id=region_entity, as_of=as_of)
+                             list_id=news["filters"]["list"], tier=news["filters"]["tier"], favorites=news["filters"]["favorites"], status=status, activity=activity, entity_id=region_entity, as_of=as_of, entities=entities)
     # Counts are over the whole scope; A–Z/search only hide table rows in the browser.
     country_rows = map_regions.scoped(catalog, global_explorer.IntelligenceQuery(berry_ids=query.commodities()), relationships, state,
-                                     kind=kind, company=news["filters"]["company"], list_id=news["filters"]["list"], tier=news["filters"]["tier"], favorites=news["filters"]["favorites"], status=status, activity=activity, entity_id=region_entity, as_of=as_of)
+                                     kind=kind, company=news["filters"]["company"], list_id=news["filters"]["list"], tier=news["filters"]["tier"], favorites=news["filters"]["favorites"], status=status, activity=activity, entity_id=region_entity, as_of=as_of, entities=entities)
     for country in result["countries"]:
         country_scope = resolve_geography_scope(country["id"], relationships=relationships).all_ids if not country.get("unavailable") else ()
         located = [row for row in country_rows if row["geography_id"] in country_scope]

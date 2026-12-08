@@ -440,9 +440,11 @@ def test_following_tracks_seed_companies_and_excludes_registries():
     page = TestClient(app).get("/following")
     assert page.status_code == 200
     assert "data-feed-first-following" in page.text
-    assert "187 tracked industry entities" in page.text
-    assert "181 companies" in page.text
+    # The reviewed FNM seed alias now reuses its existing company card.
+    assert "186 tracked industry entities" in page.text
+    assert "180 companies" in page.text
     assert "6 other industry entities" in page.text
+    assert page.text.count('href="/entities/company/company-fresas-nuevos-materiales?view=feed"') == 1
     assert "Candidate · unverified" in page.text
     assert "cpvo.europa.eu" not in page.text.lower()
     blueberry = TestClient(app).get("/following?crop=blueberry")

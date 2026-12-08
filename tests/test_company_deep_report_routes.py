@@ -31,7 +31,7 @@ def workspace(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "templates", Templates())
     monkeypatch.setattr(main, "_report_library_roots", lambda: [inbox / "finished_reports"])
     monkeypatch.setattr(company_routes, "context", lambda: (main, entities, {}, {}, rows))
-    monkeypatch.setattr(research.directory.seed_roster, "build_roster", lambda entities: [])
+    monkeypatch.setattr(research.directory.seed_roster, "build_roster", lambda entities, **kwargs: [])
     monkeypatch.setenv("BIOS_REMOTE_INTERACTIVE", "false")
     monkeypatch.delenv("BIOS_BASIC_AUTH", raising=False)
     def no_provider(*args, **kwargs):

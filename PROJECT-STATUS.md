@@ -1,5 +1,16 @@
 # Berry Intelligence — current mission status
 
+**Company identity and profile consolidation (December 7, 2026 candidate):**
+Explicit aliases now resolve across the directory, News, profiles, reports and
+saved state. The current tabbed profile retains analysis, sources, history and
+pending work; distinct brands/programs have supported relationship links. Raw
+sources, lists, contacts, location annotations, profile/logo revisions and alert
+identities remain preserved. Runtime configuration reconciliation and live
+acceptance stay with the release owner. The operator has confirmed the additional
+live Plantas de Navarra identity as Planasa; its explicit redirect preserves all
+raw records. See [the implementation contract](docs/v2/COMPANY-PROFILE-CONSOLIDATION-2026-12-07.md)
+and [PR #598](https://github.com/samsonFive/berry-intelligence-os/pull/598).
+
 **Cultivar planting evidence integration (15 November 2026):** The final regional
 report, platform audit and Excel workbook are now in the private Reports library;
 all prior readers/files were preserved. A generic source-bound cultivar research

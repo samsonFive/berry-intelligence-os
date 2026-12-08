@@ -17,7 +17,7 @@ from tests.test_competitive_evaluation import research  # noqa: F401
 def scoped(client, monkeypatch):
     http, research = client
     inbox, entities, scope, *_ = research
-    monkeypatch.setattr(company_directory.seed_roster, 'build_roster', lambda _: [])
+    monkeypatch.setattr(company_directory.seed_roster, 'build_roster', lambda _, **kwargs: [])
     monkeypatch.setattr(main, 'all_relationships', lambda: [
         {'id': 'edge-one-two', 'subject_id': 'company-one', 'object_id': 'company-two',
          'predicate': 'partners_with', 'status': 'active', 'evidence_ids': []}])

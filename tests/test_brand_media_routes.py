@@ -183,7 +183,7 @@ def test_directory_shared_logo_credit_and_override_priority_render_without_sourc
     import requests
 
     monkeypatch.setattr(main, 'living_catalog', lambda: [{**e, 'status': 'active'} for e in ENTITIES.values()])
-    monkeypatch.setattr(company_directory.seed_roster, 'build_roster', lambda existing: [])
+    monkeypatch.setattr(company_directory.seed_roster, 'build_roster', lambda existing, **kwargs: [])
     media.authorized_upload(tmp_path, upload_metadata(kind='logo', attribution='Required synthetic logo credit'), PNG, entities=ENTITIES)
     shared = media.load(tmp_path)
     key = next(iter(shared))

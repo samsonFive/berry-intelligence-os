@@ -51,6 +51,62 @@ def _raw(**overrides):
     return base
 
 
+def test_ambiguous_exact_alias_is_order_independent_and_shared_site_is_only_candidate(tmp_path):
+    rows = [{"id": "company-a", "name": "Group A", "aliases": ["Shared breeder"], "entity_type": "company", "website": "https://shared.example.org"},
+            {"id": "program-b", "name": "Program B", "aliases": ["Shared breeder"], "entity_type": "breeding_program", "website": "https://shared.example.org"}]
+    path = tmp_path / "seed.json"
+    path.write_text(json.dumps([_raw(entity_id="ORG-TEST", competitor_name="Shared breeder", aliases_legacy_names="", website="https://shared.example.org")]), encoding="utf-8")
+    first = build_roster(rows, seed_path=path, redirects=[])[0]
+    second = build_roster(list(reversed(rows)), seed_path=path, redirects=[])[0]
+    assert first == second
+    assert first["id"] == "seed-org-test" and first["identity_candidates"] == ["company-a", "program-b"]
+    path.write_text(json.dumps([_raw(entity_id="ORG-TEST", competitor_name="Separate nursery", aliases_legacy_names="", website="https://shared.example.org")]), encoding="utf-8")
+    candidate = build_roster(rows, seed_path=path, redirects=[])[0]
+    assert candidate["id"] == "seed-org-test" and not candidate["trusted_entity_id"]
+    assert candidate["identity_match"] == "website_candidate"
+
+
+def test_explicit_seed_decision_preserves_original_alias_and_verification(tmp_path):
+    path = tmp_path / "seed.json"
+    raw = _raw(entity_id="ORG-TEST", competitor_name="Original exact seed name", aliases_legacy_names="Older name", verification_status="Candidate-review")
+    path.write_text(json.dumps([raw]), encoding="utf-8")
+    result = build_roster([{"id": "company-a", "name": "Canonical name", "entity_type": "company"}], seed_path=path, redirects=[{"retired_id": "seed-org-test", "surviving_id": "company-a"}])[0]
+    assert result["id"] == "company-a" and result["seed_id"] == "ORG-TEST"
+    assert result["canonical_name"] == "Original exact seed name" and result["aliases"] == ["Older name"]
+    assert result["verification_status"] == "candidate-review" and result["status"] == "unverified"
+    assert json.loads(path.read_text(encoding="utf-8")) == [raw]
+
+
+def test_roster_projection_keeps_all_exact_names_after_shared_identity():
+    from app.services.seed_roster import tracked_entities, official_host_map
+    first = repair_row(_raw(entity_id="ORG-TEST", competitor_name="Earlier imported name", aliases_legacy_names="Exact alias one"))
+    second = repair_row(_raw(entity_id="ORG-OTHER", competitor_name="Later imported name", aliases_legacy_names="Exact alias two"))
+    first["id"] = second["id"] = "company-a"
+    rows = tracked_entities([first, second])
+    assert len(rows) == 1
+    assert {"Exact alias one", "Exact alias two", "Later imported name"} <= set(rows[0]["aliases"])
+    separate = {**second, "id": "program-b"}
+    assert official_host_map([first, separate]) == official_host_map([separate, first]) == {}
+
+
+def test_reviewed_fnm_seed_identity_keeps_candidate_provenance():
+    from app.runtime_config import resolve_data_dir
+    from app.services.entity_identity import load_identity_redirects
+    from app.services.seed_roster import reconcile_row
+    entity = json.loads((resolve_data_dir() / "entities/companies/company-fresas-nuevos-materiales.json").read_text(encoding="utf-8"))
+    seed_bytes = default_seed_path().read_bytes()
+    raw = next(row for row in json.loads(seed_bytes) if row["entity_id"] == "ORG-0027")
+    reconciled = reconcile_row(repair_row(raw), by_name={}, by_host={}, redirects=load_identity_redirects(resolve_data_dir()), existing_ids={entity["id"]})
+    assert reconciled["id"] == entity["id"]
+    assert reconciled["verification_status"] == "candidate-review" and reconciled["status"] == "unverified"
+    roster = build_roster([entity])
+    imported = next(row for row in roster if row.get("seed_id") == "ORG-0027")
+    assert imported["id"] == "company-fresas-nuevos-materiales"
+    assert imported["identity_match"] == "explicit_decision"
+    assert "Fresas Nuevos Materiales (FNM)" in imported["aliases"]
+    assert default_seed_path().read_bytes() == seed_bytes
+
+
 def test_default_seed_path_uses_repository_data_without_runtime(monkeypatch):
     monkeypatch.delenv("BIOS_RUNTIME_DIR", raising=False)
     monkeypatch.delenv("BIOS_DATA_DIR", raising=False)

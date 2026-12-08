@@ -1,11 +1,55 @@
 {
   "redirects": [
     {
+      "retired_id": "company-plantas-de-navarra",
+      "surviving_id": "company-planasa",
+      "state": "confirmed_duplicate",
+      "decided_on": "2026-12-07",
+      "reason": "The operator explicitly confirmed that Plantas de Navarra and Planasa's Plantas de Navarra, S.A. record are the same company. Use the established Planasa identity through read projections while retaining the original entity, sources and private state.",
+      "aliases": ["Plantas de Navarra"]
+    },
+    {
       "retired_id": "company-planasa-2",
       "surviving_id": "company-planasa",
       "state": "confirmed_duplicate",
       "decided_on": "2026-09-01",
       "reason": "Accidental second Company minted when publish treated the trade name Planasa as a new legal name. Plantas de Navarra, S.A. already carries alias Planasa. Same commercial entity, not a parent/subsidiary or regional counterpart."
+    },
+    {
+      "retired_id": "seed-org-0005",
+      "surviving_id": "company-mountain-blue-orchards",
+      "state": "confirmed_duplicate",
+      "decided_on": "2026-12-07",
+      "reason": "Reviewed directory reconciliation: the seed's Mountain Blue Orchards is the Australian Mountain Blue Orchards Pty Ltd already recorded in the catalog. This maps the imported organization label, not the distinct Mountain Blue breeding program or The Berry Collective.",
+      "aliases": ["Mountain Blue Orchards"],
+      "source_refs": ["data/imports/berry-breeding-seed-2026-09-18/berry_breeding_entities.json#ORG-0005", "data/entities/companies/company-mountain-blue-orchards.json"]
+    },
+    {
+      "retired_id": "seed-org-0011",
+      "surviving_id": "company-global-plant-genetics",
+      "state": "confirmed_duplicate",
+      "decided_on": "2026-12-07",
+      "reason": "Reviewed directory reconciliation: the imported Global Plant Genetics name and official globalplantgenetics.com website identify the same four-crop licensing and representation business as Global Plant Genetics (GPG). The parenthetical acronym does not establish another company.",
+      "aliases": ["Global Plant Genetics"],
+      "source_refs": ["data/imports/berry-breeding-seed-2026-09-18/berry_breeding_entities.json#ORG-0011", "data/entities/companies/company-global-plant-genetics.json"]
+    },
+    {
+      "retired_id": "seed-org-0027",
+      "surviving_id": "company-fresas-nuevos-materiales",
+      "state": "confirmed_duplicate",
+      "decided_on": "2026-12-07",
+      "reason": "Reviewed seed reconciliation: Fresas Nuevos Materiales (FNM) is the Spanish strawberry breeder recorded as Fresas Nuevos Materiales S.A. The expanded name, FNM acronym, country, breeding activity and official fresasnm.com website agree. This explicit decision preserves the imported candidate-review status and does not infer identity from a shared domain.",
+      "aliases": ["Fresas Nuevos Materiales (FNM)"],
+      "source_refs": ["data/imports/berry-breeding-seed-2026-09-18/berry_breeding_entities.json#ORG-0027", "data/entities/companies/company-fresas-nuevos-materiales.json", "data/imports/competitor-coverage-registry-2026-09-21/reconciliation-matrix.json#FNM"]
+    },
+    {
+      "retired_id": "seed-org-0020",
+      "surviving_id": "company-civ-italy",
+      "state": "confirmed_duplicate",
+      "decided_on": "2026-12-07",
+      "reason": "Reviewed directory reconciliation: Consorzio Italiano Vivaisti (CIV) and CIV (Consorzio Italiano Vivaisti) identify the same Italian consortium. The expanded name and acronym have merely been reordered.",
+      "aliases": ["Consorzio Italiano Vivaisti (CIV)"],
+      "source_refs": ["data/imports/berry-breeding-seed-2026-09-18/berry_breeding_entities.json#ORG-0020", "data/entities/companies/company-civ-italy.json"]
     }
   ]
 }

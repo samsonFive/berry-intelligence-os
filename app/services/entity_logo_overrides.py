@@ -10,6 +10,7 @@ import hashlib
 import ipaddress
 import json
 import re
+from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -44,19 +45,102 @@ def _index_path(inbox_dir: Path) -> Path:
     return _root(inbox_dir) / INDEX_NAME
 
 
-def load_logo_overrides(inbox_dir: Path) -> dict[str, dict[str, Any]]:
+def _load_index(inbox_dir: Path, *, strict=False) -> dict[str, Any]:
     path = _index_path(inbox_dir)
     if not path.exists():
         return {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError) as exc:
+        if strict:
+            raise LogoOverrideError("Logo history cannot be read; restore it before editing") from exc
         return {}
+    if not isinstance(payload, dict):
+        if strict:
+            raise LogoOverrideError("Logo history cannot be read; restore it before editing")
+        return {}
+    return payload
+
+
+def load_logo_choices(inbox_dir: Path) -> dict[str, dict[str, Any]]:
+    """All current choices, including explicit Clear tombstones and history."""
     return {
         str(key): dict(value)
-        for key, value in payload.items()
-        if isinstance(value, dict) and value.get("url")
-    } if isinstance(payload, dict) else {}
+        for key, value in _load_index(inbox_dir).items()
+        if isinstance(value, dict) and (value.get("url") or value.get("cleared"))
+    }
+
+
+def load_logo_overrides(inbox_dir: Path) -> dict[str, dict[str, Any]]:
+    """Active URL rows only; old callers do not expose Clear tombstones."""
+    return {key: value for key, value in load_logo_choices(inbox_dir).items()
+            if value.get("url") and not value.get("cleared")}
+
+
+def project_logo_overrides(choices, *, entities=None, redirects=None):
+    """Resolve explicit aliases without discarding conflicting saved choices.
+
+    A new canonical edit/clear resolves older alias choices. Historical
+    ``updated_at`` alone does not claim an identity reconciliation decision.
+    """
+    from app.services.company_identity import alias_groups
+
+    choices = choices or {}
+    groups = alias_groups(entities, redirects)
+    known = {member for members in groups.values() for member in members}
+    groups.update({key: (key,) for key in choices if key not in known})
+    result = {}
+
+    def stamp(row):
+        try:
+            value = datetime.fromisoformat(str(row.get("updated_at") or ""))
+            return value.timestamp() if value.tzinfo else float("-inf")
+        except (TypeError, ValueError, OverflowError):
+            return float("-inf")
+
+    for canonical, members in groups.items():
+        variants = {key: row for key in members if isinstance((row := choices.get(key)), dict)
+                    and (row.get("url") or row.get("cleared") or row.get("identity_conflicts"))}
+        if not variants:
+            continue
+        current = variants.get(canonical) or {}
+        if len(variants) == 1 and current.get("identity_conflicts"):
+            result[canonical] = deepcopy(current)
+            continue
+        explicit = bool(current.get("identity_resolution"))
+        newer_alias = any(row.get("identity_resolution") and stamp(row) > stamp(current)
+                          for key, row in variants.items() if key != canonical)
+        urls = {key: "" if row.get("cleared") else str(row.get("url") or "") for key, row in variants.items()}
+        if explicit and not newer_alias:
+            result[canonical] = {**deepcopy(current), "identity_conflicts": {}}
+        elif len(set(urls.values())) == 1:
+            # All saved choices agree. Preserve the canonical row when present.
+            selected = current or variants[sorted(variants)[0]]
+            result[canonical] = {**deepcopy(selected), "identity_conflicts": {}}
+        else:
+            result[canonical] = {"url": "", "cleared": False, "identity_conflicts": urls}
+    return result
+
+
+def _record_choice(payload, entity_id, choice):
+    previous = payload.get(entity_id)
+    if previous is not None and not isinstance(previous, dict):
+        raise LogoOverrideError("Logo history cannot be read; restore it before editing")
+    previous = previous or {}
+    history = previous.get("history") or []
+    if not isinstance(history, list):
+        raise LogoOverrideError("Logo history cannot be read; restore it before editing")
+    history = deepcopy(history)
+    if previous:
+        history.append({key: deepcopy(value) for key, value in previous.items() if key != "history"})
+    try:
+        revision = int(previous.get("revision") or 0) + 1
+    except (TypeError, ValueError) as exc:
+        raise LogoOverrideError("Logo history cannot be read; restore it before editing") from exc
+    row = {**choice, "updated_at": datetime.now(UTC).isoformat(timespec="microseconds"),
+           "revision": revision, "identity_resolution": True, "history": history}
+    payload[entity_id] = row
+    return row
 
 
 def _save(inbox_dir: Path, payload: dict[str, dict[str, Any]]) -> None:
@@ -103,13 +187,11 @@ def _image_type(data: bytes) -> tuple[str, str]:
 def set_logo_url(inbox_dir: Path, entity_id: str, url: str) -> dict[str, Any]:
     entity_id = safe_entity_id(entity_id)
     url = validate_logo_url(url)
-    payload = load_logo_overrides(inbox_dir)
-    row = {
+    payload = _load_index(inbox_dir, strict=True)
+    row = _record_choice(payload, entity_id, {
         "url": url,
         "kind": "url",
-        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-    }
-    payload[entity_id] = row
+    })
     _save(inbox_dir, payload)
     return row
 
@@ -122,21 +204,23 @@ def set_logo_upload(inbox_dir: Path, entity_id: str, data: bytes) -> dict[str, A
     if len(data) > MAX_LOGO_BYTES:
         raise LogoOverrideError("logo image must be 2 MB or smaller")
     extension, media_type = _image_type(data)
+    payload = _load_index(inbox_dir, strict=True)
     digest = hashlib.sha256(data).hexdigest()[:16]
     entity_dir = _root(inbox_dir) / entity_id
     entity_dir.mkdir(parents=True, exist_ok=True)
     filename = f"logo-{digest}{extension}"
     target = entity_dir / filename
-    target.write_bytes(data)
-    payload = load_logo_overrides(inbox_dir)
-    row = {
+    if target.exists():
+        if target.read_bytes() != data:
+            raise LogoOverrideError("Stored logo content differs; preserve it before uploading again")
+    else:
+        target.write_bytes(data)
+    row = _record_choice(payload, entity_id, {
         "url": f"/entity-logos/{entity_id}/{filename}",
         "kind": "upload",
         "filename": filename,
         "media_type": media_type,
-        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-    }
-    payload[entity_id] = row
+    })
     _save(inbox_dir, payload)
     return row
 
@@ -144,8 +228,8 @@ def set_logo_upload(inbox_dir: Path, entity_id: str, data: bytes) -> dict[str, A
 @serialized_write
 def clear_logo_override(inbox_dir: Path, entity_id: str) -> None:
     entity_id = safe_entity_id(entity_id)
-    payload = load_logo_overrides(inbox_dir)
-    payload.pop(entity_id, None)
+    payload = _load_index(inbox_dir, strict=True)
+    _record_choice(payload, entity_id, {"url": "", "kind": "cleared", "cleared": True})
     _save(inbox_dir, payload)
     # Preserve previous uploads for recovery; only the current presentation mark is cleared.
 
@@ -166,7 +250,16 @@ def logo_file(inbox_dir: Path, entity_id: str, filename: str) -> tuple[Path, str
     target = (entity_dir / filename).resolve()
     if target.parent != entity_dir or not target.is_file():
         raise LogoOverrideError("logo not found")
-    row = load_logo_overrides(inbox_dir).get(entity_id) or {}
-    if row.get("filename") != filename:
+    # Retained upload URLs are recovery/source references even after another
+    # image is selected or Clear is used. Validate the content-addressed asset
+    # itself, including old files saved before override history was introduced.
+    if target.stat().st_size > MAX_LOGO_BYTES:
         raise LogoOverrideError("logo not found")
-    return target, str(row.get("media_type") or "application/octet-stream")
+    data = target.read_bytes()
+    try:
+        extension, media_type = _image_type(data)
+    except LogoOverrideError as exc:
+        raise LogoOverrideError("logo not found") from exc
+    if len(data) > MAX_LOGO_BYTES or filename != f"logo-{hashlib.sha256(data).hexdigest()[:16]}{extension}":
+        raise LogoOverrideError("logo not found")
+    return target, media_type

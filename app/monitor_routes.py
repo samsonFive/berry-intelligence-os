@@ -5,6 +5,7 @@ from app.services import company_directory, feed_first, personal_digest, variety
 from app.services.watchtower.compose import compose_watchtower
 from app.services.watchtower.present import present_watchtower
 from app.services.map_regions import public_source_url
+from app.services.company_identity import canonical_ids, project_state
 
 router = APIRouter()
 VIEWS = {"watches": "Watches", "alerts": "Alerts", "activity": "Monitoring plans"}
@@ -21,9 +22,12 @@ def private_main():
 def monitor_home(request: Request):
     main = private_main()
     entities, relationships = main.entity_index(), main.all_relationships()
-    state = feed_first.load_state(main.INBOX_DIR)
-    companies = company_directory.catalog(entities, state=state)
+    redirects = main.identity_redirects()
+    state = project_state(feed_first.load_state(main.INBOX_DIR), entities=entities, redirects=redirects)
+    companies = company_directory.catalog(entities, state=state, redirects=redirects)
     filters = {key: str(request.query_params.get(key) or "") for key in ("q", "type", "new", "sort", "favorites", "tier", "list", "company", "berry", "status", "completed")}
+    if filters["company"]:
+        filters["company"] = canonical_ids([filters["company"]], entities=entities, redirects=redirects)[0]
     selected_berries = list(dict.fromkeys(key for value in request.query_params.getlist("berry") for key in value.split(",") if key))
     if any(key not in main.BERRIES for key in selected_berries):
         raise HTTPException(422, "Choose the berries from the available options")
@@ -41,6 +45,7 @@ def monitor_home(request: Request):
     def accepts(kind, key, name):
         subject = (questions if kind == "strategic_question" else entities).get(key) or {}
         actor_ids = {key} if kind == "company" else variety_navigation.company_actors(key, relationships, entities) if kind == "variety" else set()
+        actor_ids = set(canonical_ids(actor_ids, entities=entities, redirects=redirects))
         if filters["company"]:
             actor_ids &= {filters["company"]}
         if personal_filter and not any(company_directory.matches_marks({actor_id}, state, favorites=filters["favorites"], tier=filters["tier"], list_id=filters["list"]) for actor_id in actor_ids):
@@ -54,15 +59,15 @@ def monitor_home(request: Request):
         "watch_types": watchlist.WATCH_TYPES, "personal_filter": personal_filter, "watch_error": "", "unresolved": []}
     try:
         records = main.published_evidence()
-        raw = watchlist.load_watches(main.INBOX_DIR)
+        raw = watchlist.load_watches(main.INBOX_DIR, entities=entities, redirects=redirects, raw=False)
         if view == "watches":
             cards = watchlist.watchlist_index(inbox_dir=main.INBOX_DIR, entities=entities, published_evidence=records,
                 signals=main.all_signals(), assessments=main.all_assessments(), recommendations=main.all_recommendations(),
                 strategic_questions=main.load_strategic_questions(), sources=main.load_sources(), berry_labels=main.BERRIES,
-                watch_type_filter=filters["type"], has_new_only=filters["new"] == "1", sort=filters["sort"] or "new_first")
+                watch_type_filter=filters["type"], has_new_only=filters["new"] == "1", sort=filters["sort"] or "new_first", redirects=redirects)
             context["watches"] = [row for row in cards if accepts(row["watch_type"], row["object_id"], row["name"])]
             resolved = {(row["watch_type"], row["object_id"]) for row in watchlist.watchlist_index(inbox_dir=main.INBOX_DIR, entities=entities,
-                published_evidence=[], signals=[], assessments=[], recommendations=[], strategic_questions=main.load_strategic_questions(), sources=[], berry_labels=main.BERRIES)}
+                published_evidence=[], signals=[], assessments=[], recommendations=[], strategic_questions=main.load_strategic_questions(), sources=[], berry_labels=main.BERRIES, redirects=redirects)}
             context["unresolved"] = [row for row in raw if (row["watch_type"], row["object_id"]) not in resolved]
         elif view == "alerts":
             data = compose_watchtower(inbox_dir=main.INBOX_DIR, published_evidence=records, strategic_questions=main.load_strategic_questions(),

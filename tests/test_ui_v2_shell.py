@@ -216,17 +216,16 @@ def test_company_profile_is_v2_and_multi_berry() -> None:
     page = client.get("/entities/company/company-driscolls?view=legacy")
     assert page.status_code == 200
     html = page.text
-    assert "v2-company" in html
-    assert "v2-berry-portfolio" in html
-    assert ">STRAWBERRY<" in html
-    assert ">BLUEBERRY<" in html
-    assert ">RASPBERRY<" in html
-    assert ">BLACKBERRY<" in html
-    assert "What changed" in html
-    assert "Latest captured reporting" in html
-    assert "Varieties / genetics" in html
-    assert "Geographic activity" in html
-    assert "Network / relationships" in html
+    assert "data-company-profile" in html
+    from lxml import html as document
+    profile = document.fromstring(html)
+    berries = profile.xpath('//nav[@aria-label="Company berry portfolio"]//a')
+    assert {berry.text_content() for berry in berries} == {"Strawberry", "Blueberry", "Raspberry", "Blackberry"}
+    assert all('/today?company=company-driscolls&berry=berry-' in berry.get('href') for berry in berries)
+    assert {tab.text_content().strip().split()[0] for tab in profile.xpath('//nav[@aria-label="Company sections"]//a')} == {
+        "Overview", "News", "Intelligence", "Varieties", "Regions", "People", "Profile"}
+    assert 'id="intelligence-timeline"' in html and 'id="company-sources"' in html
+    assert 'id="company-relationships"' in html
     assert 'class="trust-summary bluf-metrics"' not in html
     assert 'id="v2ReaderOffcanvas"' in html
     assert "data-open-reader" in html
@@ -234,8 +233,8 @@ def test_company_profile_is_v2_and_multi_berry() -> None:
     strawberry.cookies.set("bios_berry", "berry-strawberry")
     page = strawberry.get("/entities/company/company-driscolls?view=legacy")
     assert page.status_code == 200
-    assert "STRAWBERRY" in page.text
-    assert "Strawberry context" in page.text or "strawberry context" in page.text.casefold()
+    assert 'berry=berry-strawberry' in page.text
+    assert "Profile tabs cover all recorded berries" in page.text
     assert "Blueberry Landscape" not in page.text
 
 

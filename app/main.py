@@ -2952,6 +2952,9 @@ def entity_list(
         (e for e in living_catalog() if e.get("entity_type") == entity_type),
         key=lambda e: e.get("name", ""),
     )
+    if entity_type == "company" and view == "legacy" and AUTHORING_MODE:
+        params = [(key, value) for key, value in request.query_params.multi_items() if key != "view"]
+        return RedirectResponse("/entities/company" + ("?" + urlencode(params) if params else ""), status_code=303)
     if entity_type == "company" and view != "legacy":
         from app.company_routes import company_directory_page
         return company_directory_page(request)
@@ -3868,16 +3871,18 @@ def company_compare_page(request: Request, ids: str = "") -> HTMLResponse:
     reproduces the same comparison, no private runtime state involved."""
     requested_ids = [part.strip() for part in ids.split(",") if part.strip()]
     entities = entity_index()
+    from app.services.company_profile_intelligence import project_records
+    project = lambda rows: project_records(rows, entities=entities, redirects=identity_redirects())
     result = present_company_compare(
         requested_ids,
         entities=entities,
         redirects=identity_redirects(),
-        relationships=all_relationships(),
-        published_evidence=published_evidence(),
-        facts=all_facts(),
+        relationships=project(all_relationships()),
+        published_evidence=project(published_evidence()),
+        facts=project(all_facts()),
         evidence_by_id={r["id"]: r for r in all_evidence() if r.get("id")},
-        signals=all_signals(),
-        assessments=all_assessments(),
+        signals=project(all_signals()),
+        assessments=project(all_assessments()),
         berry_labels=BERRIES,
     )
     if AUTHORING_MODE:
@@ -3913,15 +3918,21 @@ def company_portfolio_page(request: Request, entity_id: str) -> HTMLResponse:
     4-segment path does not actually collide with that 3-segment catch-all,
     keeping it grouped with Compare here documents the same discipline."""
     entities = entity_index()
+    survivor_id = canonical_entity_id(entity_id, entities=entities, redirects=identity_redirects())
+    if survivor_id and survivor_id != entity_id:
+        query = "?" + request.url.query if request.url.query else ""
+        return RedirectResponse(f"/entities/company/{survivor_id}/portfolio{query}", status_code=303)
+    from app.services.company_profile_intelligence import project_records
+    project = lambda rows: project_records(rows, entities=entities, redirects=identity_redirects())
     portfolio = present_company_portfolio(
         entity_id,
         entities=entities,
-        relationships=all_relationships(),
-        published_evidence=published_evidence(),
-        facts=all_facts(),
+        relationships=project(all_relationships()),
+        published_evidence=project(published_evidence()),
+        facts=project(all_facts()),
         evidence_by_id={r["id"]: r for r in all_evidence() if r.get("id")},
-        signals=all_signals(),
-        assessments=all_assessments(),
+        signals=project(all_signals()),
+        assessments=project(all_assessments()),
         berry_labels=BERRIES,
         strategic_questions=load_strategic_questions(),
     )
@@ -3937,7 +3948,7 @@ def company_portfolio_page(request: Request, entity_id: str) -> HTMLResponse:
             "berries": BERRIES,
             "authoring_mode": AUTHORING_MODE,
             "ui_context": ui,
-            "is_watched": is_watched(INBOX_DIR, "company", entity_id),
+            "is_watched": is_watched(INBOX_DIR, "company", entity_id, entities=entities, redirects=identity_redirects()),
         },
     )
     apply_ui_cookies(response, berry=ui["berry"], feed_view=ui["feed_view"])
@@ -3953,14 +3964,16 @@ def _wants_feed_first_profile(request: Request) -> bool:
 
 def _feed_first_company_response(request: Request, entity_id: str) -> HTMLResponse | None:
     from app.services.entity_dossier import build_company_backbone, build_dossier
-    from app.services.entity_logo_overrides import load_logo_overrides, logo_override_url
+    from app.services.entity_logo_overrides import load_logo_choices, project_logo_overrides
     from app.services.people_watchlist import discover_people
     from app.services.seed_roster import seed_profile
     from app.services.operator_variety_seed import company_seed_count
     from app.services.brand_media import entity_media
 
     world = _feed_first_world()
-    logo_overrides = load_logo_overrides(INBOX_DIR) if AUTHORING_MODE else {}
+    logo_overrides = project_logo_overrides(load_logo_choices(INBOX_DIR),
+        entities={row["id"]: row for row in world["existing"] if row.get("id")},
+        redirects=identity_redirects()) if AUTHORING_MODE else {}
     trusted = next(
         (
             entity
@@ -3979,8 +3992,10 @@ def _feed_first_company_response(request: Request, entity_id: str) -> HTMLRespon
     name = (trusted or {}).get("name") or (seed or {}).get("canonical_name") or entity_id
     entity_rows = all_entities()
     entities_by_id = {str(row.get("id")): row for row in entity_rows if row.get("id")}
-    relationships = all_relationships()
-    facts = all_facts()
+    from app.services.company_profile_intelligence import build_profile_intelligence, build_profile_review_work, project_records
+    project = lambda rows: project_records(rows, entities=entities_by_id, redirects=identity_redirects())
+    relationships = project(all_relationships())
+    facts = project(all_facts())
     growing_profile = learn_growing_profile_for_company(
         entity_id,
         relationships=relationships,
@@ -3991,11 +4006,11 @@ def _feed_first_company_response(request: Request, entity_id: str) -> HTMLRespon
         entity_id,
         entities=entities_by_id,
         relationships=relationships,
-        published_evidence=published_evidence(),
+        published_evidence=project(published_evidence()),
         facts=facts,
         evidence_by_id={row["id"]: row for row in all_evidence() if row.get("id")},
-        signals=all_signals(),
-        assessments=all_assessments(),
+        signals=project(all_signals()),
+        assessments=project(all_assessments()),
         berry_labels=BERRIES,
         strategic_questions=load_strategic_questions(),
     )
@@ -4009,13 +4024,32 @@ def _feed_first_company_response(request: Request, entity_id: str) -> HTMLRespon
     )
     from app.company_routes import profile_context
     company_ui = profile_context(request, entity_id, world["existing"])
+    name = (company_ui.get("company") or {}).get("display_name") or name
+    intelligence = None
+    review_work = None
+    if company_ui.get("tab") == "intelligence":
+        from app.services.personal_digest import source_records
+        inventory = source_records(unified_information(include_private=AUTHORING_MODE), INBOX_DIR,
+                                   include_private=AUTHORING_MODE, catalog=True)
+        intelligence = build_profile_intelligence(
+            entity_id, entities=entities_by_id, redirects=identity_redirects(),
+            sources=list(inventory.values()), facts=facts, relationships=relationships,
+            signals=all_signals(), assessments=all_assessments(),
+            recommendations=all_recommendations(), strategic_questions=load_strategic_questions(),
+            berry_labels=BERRIES,
+        )
+        if AUTHORING_MODE:
+            review_work = build_profile_review_work(
+                entity_id, entities=entities_by_id, redirects=identity_redirects(),
+                candidates=present_candidates(INBOX_DIR, evidence_by_id=_evidence_index(), entities=entities_by_id),
+            )
     from app.services.variety_navigation import program_variety_rows
     portfolio = (backbone or {}).get("portfolio")
     linked_varieties = (portfolio or {}).get("variety_rows", []) if portfolio else program_variety_rows(
         entity_id, entities_by_id, relationships)
     return templates.TemplateResponse(
         request=request,
-        name="feed_first_company_legacy.html" if request.query_params.get("view") == "dossier" else "feed_first_company.html",
+        name="feed_first_company.html",
         context={
             **company_ui,
             "entity": trusted or {},
@@ -4039,14 +4073,18 @@ def _feed_first_company_response(request: Request, entity_id: str) -> HTMLRespon
             "social_channels": (seed or {}).get("social_channels") or [],
             "related_entities": (seed or {}).get("related_entities") or [],
             "growing_profile": growing_profile,
+            "company_berry_portfolio": company_berry_portfolio(trusted or {"berry_ids": ["berry-" + str(crop) for crop in (seed or {}).get("crops") or []]}),
             "dossier": dossier,
+            "company_intelligence": intelligence,
+            "company_review_work": review_work,
+            "intelligence_timeline": (intelligence or {}).get("timeline") or {},
             "company_linked_varieties": linked_varieties,
             "company_source_varieties": company_source_varieties(entity_id, {"variety_rows": linked_varieties})
                 if request.query_params.get("tab") == "varieties" else None,
             "legacy_href": f"/entities/company/{entity_id}?view=legacy" if trusted else "",
             "monogram": (seed or {}).get("monogram") or name[:2].upper(),
-            "logo_url": (logo_override_url(INBOX_DIR, entity_id) if AUTHORING_MODE else "") or (seed or {}).get("logo_url") or "",
-            "logo_override": logo_overrides.get(entity_id) or {},
+            "logo_url": (company_ui.get("company") or {}).get("logo_url") or "",
+            "logo_override": (logo_overrides.get(entity_id) or {}) if (logo_overrides.get(entity_id) or {}).get("url") else {},
             "logo_status": str(request.query_params.get("logo_status") or ""),
             "logo_error": str(request.query_params.get("logo_error") or ""),
             "entity_id": entity_id,
@@ -4145,6 +4183,7 @@ async def update_company_logo(
     from app.services.seed_roster import seed_profile
 
     world = _feed_first_world()
+    entity_id = canonical_entity_id(entity_id, entities=world["entities"], redirects=identity_redirects())
     trusted = any(
         row.get("id") == entity_id and row.get("entity_type") in {"company", "brand", "breeding_program"}
         for row in world["existing"]
@@ -4202,6 +4241,11 @@ def entity_detail(request: Request, entity_type: str, entity_id: str) -> HTMLRes
         dest_type = survivor.get("entity_type") if survivor else entity_type
         query = "?" + request.url.query if request.url.query else ""
         return RedirectResponse(url=f"/entities/{dest_type}/{survivor_id}{query}", status_code=303)
+    if entity_type in {"company", "brand", "breeding_program"} and str(request.query_params.get("view") or "").lower() in {"legacy", "dossier"}:
+        query = dict(request.query_params)
+        query.pop("view", None)
+        query.setdefault("tab", "intelligence")
+        return RedirectResponse(url=f"/entities/{entity_type}/{entity_id}?{urlencode(query)}", status_code=303)
     if entity_type in {"company", "brand", "breeding_program"} and _wants_feed_first_profile(request):
         feed_first = _feed_first_company_response(request, entity_id)
         if feed_first is not None:
@@ -4594,7 +4638,7 @@ def _legacy_briefing_today(request: Request) -> HTMLResponse:
 def _feed_first_entity_statements(entity_id: str) -> list[dict[str, Any]]:
     from app.services.feed_first import load_state, statements_for_entity
 
-    return statements_for_entity(load_state(INBOX_DIR), entity_id)
+    return statements_for_entity(load_state(INBOX_DIR), entity_id, entities=entity_index(), redirects=identity_redirects())
 
 
 def _feed_first_world() -> dict[str, Any]:
@@ -4607,9 +4651,13 @@ def _feed_first_world() -> dict[str, Any]:
         roster_counts,
     )
 
-    existing = all_entities()
+    existing = living_catalog()
     roster = build_roster(existing)
-    state = load_state(INBOX_DIR)
+    raw_state = load_state(INBOX_DIR)
+    from app.services.company_identity_context import presentation_context
+    marks = presentation_context({row["id"]: row for row in existing}, raw_state, identity_redirects())["marks"]
+    # Keep large statement histories shared and read-only; project only marks.
+    state = {**raw_state, **marks}
     muted = muted_entity_ids(state)
     host_map = official_host_map(roster)
     hosts = {host for host in official_hosts(roster) if host_map.get(host) not in muted}
@@ -6611,10 +6659,19 @@ def whitespace_page(
 
 @app.get("/moves/{company_id}", response_class=HTMLResponse)
 def moves_company_page(request: Request, company_id: str) -> HTMLResponse:
+    from app.services.company_identity import alias_groups
+    entities = entity_index()
+    redirects = identity_redirects()
+    survivor_id = canonical_entity_id(company_id, entities=entities, redirects=redirects)
+    if survivor_id and survivor_id != company_id:
+        query = "?" + request.url.query if request.url.query else ""
+        return RedirectResponse(f"/moves/{survivor_id}{query}", status_code=303)
+    company_ids = set(alias_groups(entities, redirects).get(company_id, (company_id,)))
     board = compose_moves_board(inbox_dir=INBOX_DIR)
-    moves = [row.as_dict() for row in board.moves if row.company_id == company_id]
-    pattern = next((row.as_dict() for row in board.patterns if row.company_id == company_id), None)
-    entity = entity_index().get(company_id) or {}
+    moves = [row.as_dict() for row in board.moves if row.company_id in company_ids]
+    patterns = [row.as_dict() for row in board.patterns if row.company_id in company_ids]
+    pattern = next(iter(patterns), None)
+    entity = entities.get(company_id) or {}
     company_name = entity.get("name") or (moves[0]["company_name"] if moves else company_id)
     timeline = [row for item in moves for row in (item.get("timeline") or [])]
     timeline.sort(key=lambda row: row.get("date") or "", reverse=True)
@@ -6627,6 +6684,7 @@ def moves_company_page(request: Request, company_id: str) -> HTMLResponse:
             "company_name": company_name,
             "moves": moves,
             "pattern": pattern,
+            "patterns": patterns,
             "timeline": timeline[:20],
             "trust_label": board.trust_label,
             "authoring_mode": AUTHORING_MODE,
@@ -7082,6 +7140,7 @@ def watchlist_page(
             watch_type_filter=type,
             has_new_only=bool(new),
             sort=sort,
+            redirects=identity_redirects(),
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -7117,9 +7176,9 @@ def toggle_watch(
         if action not in {"add", "remove"}:
             raise ValueError("Choose Add watch or Remove watch")
         if action == "remove":
-            remove_watch(INBOX_DIR, watch_type, object_id)
+            remove_watch(INBOX_DIR, watch_type, object_id, entities=entity_index(), redirects=identity_redirects())
         else:
-            add_watch(INBOX_DIR, watch_type, object_id)
+            add_watch(INBOX_DIR, watch_type, object_id, entities=entity_index(), redirects=identity_redirects())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     destination = safe_next_path(return_to) or "/watches"
@@ -7135,7 +7194,10 @@ def open_watch(request: Request, watch_type: str, object_id: str) -> RedirectRes
         raise HTTPException(status_code=400, detail="unsupported watch type")
     if not AUTHORING_MODE:
         raise HTTPException(403, "Watches are private to the analyst workspace")
-    known = entity_index().get(object_id)
+    entities = entity_index()
+    if watch_type == "company":
+        object_id = canonical_entity_id(object_id, entities=entities, redirects=identity_redirects())
+    known = entities.get(object_id)
     organization_types = {"company", "breeding_program", "brand", "retailer", "nursery", "technology_provider"}
     correct_type = known and (known.get("entity_type") in organization_types if watch_type == "company" else known.get("entity_type") == watch_type)
     if watch_type in {"company", "variety", "geography"} and not correct_type:
@@ -7160,7 +7222,7 @@ def open_watch(request: Request, watch_type: str, object_id: str) -> RedirectRes
             raise HTTPException(404, "The watched question is unavailable; your watch has been retained")
         destination = f"/strategic-questions/{object_id}"
     try:
-        mark_watch_seen(INBOX_DIR, watch_type, object_id)
+        mark_watch_seen(INBOX_DIR, watch_type, object_id, entities=entities, redirects=identity_redirects())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     _WATCHTOWER_CACHE["value"] = None
@@ -10722,6 +10784,7 @@ def _review_publish_service() -> ReviewPublishService:
         restore_draft_attachments=restore_draft_attachments,
         delete_draft=delete_draft,
         review_events_inbox=INBOX_DIR,
+        identity_redirects=identity_redirects(),
     )
 
 

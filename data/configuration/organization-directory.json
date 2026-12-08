@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "description": "Presentation scope and labels only. Identity reconciliation uses entity-identity-redirects.json; these settings do not merge records or change evidence/review state.",
+  "organizations": {
+    "company-planasa": {"display_name": "Planasa"},
+    "company-mountain-blue-orchards": {"display_name": "Mountain Blue Orchards"},
+    "company-global-plant-genetics": {"display_name": "Global Plant Genetics"},
+    "company-civ-italy": {"display_name": "CIV"},
+    "seed-org-0065": {
+      "directory_kind": "breeding_program",
+      "related": [{"id": "company-university-of-florida", "label": "Strawberry programme of", "basis": "The imported row explicitly identifies the University of Florida Strawberry Breeding Program and its programme URL."}]
+    },
+    "seed-org-0031": {
+      "directory_kind": "breeding_program",
+      "related": [{"id": "company-berryworld", "label": "Related breeding platform", "basis": "The imported parent/successor note explicitly calls BerryWorld Plus a BerryWorld breeding and proprietary-variety platform. No legal ownership consolidation is inferred."}]
+    }
+  },
+  "research_entities": {
+    "program-gene-fall-creek-paper-affiliation": {
+      "reason": "Paper author affiliation; the record explicitly says research affiliation only and corporate programme unestablished.",
+      "related_ids": ["company-fall-creek-farm-and-nursery"]
+    },
+    "program-gene-fall-creek": {
+      "reason": "Research observation describing the Fall Creek Collection commercial platform. A distinct breeding organization is not established; the catalog brand remains visible.",
+      "related_ids": ["company-fall-creek-farm-and-nursery", "brand-fall-creek-collection"]
+    },
+    "seed-org-0028": {
+      "reason": "Unresolved Rociera cultivar-versus-company import. Retained for identity research instead of asserting a separate organization.",
+      "related_ids": ["variety-rociera-fnm-c1d5c735"]
+    }
+  }
+}

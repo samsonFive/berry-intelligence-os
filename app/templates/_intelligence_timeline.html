@@ -2,7 +2,7 @@
 {% set timeline_scope_id = entity.id if entity is defined else geo.id %}
 <section class="v2-company-section" id="intelligence-timeline">
   <h2>Intelligence timeline</h2>
-  <p class="context-limit">Chronological history assembled from existing trusted Evidence, Facts, Relationships, Signals, and Assessments -- a derived view, not a new record type. Meaningful real-world dates are preferred over record-created timestamps; where none exists, an item is marked below rather than dated arbitrarily.</p>
+  <p class="context-limit">{{ timeline.intro|default('Chronological history assembled from existing trusted Evidence, Facts, Relationships, Signals, and Assessments -- a derived view, not a new record type. Meaningful real-world dates are preferred over record-created timestamps; where none exists, an item is marked below rather than dated arbitrarily.', true) }}</p>
   {% if timeline.has_any %}
     <p class="v2-card-line" data-pagefind-ignore>
       <span class="v2-meta">{{ timeline.dated_count }} dated item{{ 's' if timeline.dated_count != 1 else '' }}</span>
@@ -15,7 +15,7 @@
         <select id="timeline-kind-{{ timeline_scope_id }}" data-timeline-kind-filter>
           <option value="">All</option>
           {% for kind in timeline.kinds_present %}
-            <option value="{{ kind }}">{{ {"evidence": "Evidence", "rights": "Rights / IP", "commercial": "Commercial", "fact": "Facts", "relationship": "Relationships", "signal": "Signals", "assessment": "Assessments"}[kind] }}</option>
+            <option value="{{ kind }}">{{ {"evidence": "Sources" if timeline.company_source_inventory|default(false) else "Evidence", "rights": "Rights / IP", "commercial": "Commercial", "fact": "Facts", "relationship": "Relationships", "signal": "Signals", "assessment": "Assessments"}[kind] }}</option>
           {% endfor %}
         </select>
       </div>
@@ -47,7 +47,7 @@
     </ol>
     {% if timeline.undated %}
       <h3 class="v2-subsection-title">Undated / date not established</h3>
-      <p class="context-limit">Real trusted intelligence with no meaningful real-world date on the record or its cited source -- shown here rather than assigned an arbitrary position above.</p>
+      <p class="context-limit">{{ timeline.undated_intro|default('Real trusted intelligence with no meaningful real-world date on the record or its cited source -- shown here rather than assigned an arbitrary position above.', true) }}</p>
       <ol class="v2-timeline-list">
         {% for row in timeline.undated %}
           {% include "_timeline_row.html" %}
@@ -55,7 +55,7 @@
       </ol>
     {% endif %}
   {% else %}
-    <p class="empty-state">No dated trusted intelligence has been captured yet.</p>
+    <p class="empty-state">{{ timeline.empty_label|default('No dated trusted intelligence has been captured yet.', true) }}</p>
   {% endif %}
 </section>
 {% if timeline.has_any and timeline.kinds_present|length > 1 or (timeline.berries_present and timeline.berries_present|length > 1) %}

@@ -1,0 +1,7 @@
+{% if company_berry_portfolio %}
+<nav class="company-socials company-berry-portfolio" aria-label="Company berry portfolio">
+  <span class="company-muted">Recorded berries</span>
+  {% for berry in company_berry_portfolio %}<a href="/today?company={{ entity_id|urlencode }}&amp;berry={{ berry.id|urlencode }}">{{ berry.label|title }}</a>{% endfor %}
+  <small>Profile tabs cover all recorded berries. Select a berry for filtered news.</small>
+</nav>
+{% endif %}

@@ -260,7 +260,7 @@ def present_company_compare(
             {
                 "id": cid,
                 "href": f"/entities/company/{cid}",
-                "timeline_href": f"/entities/company/{cid}#intelligence-timeline",
+                "timeline_href": f"/entities/company/{cid}?tab=intelligence#intelligence-timeline",
                 "name": company.get("name") or cid,
                 "aliases": list(company.get("aliases") or []),
                 "berry_ids": berry_ids,
@@ -516,7 +516,7 @@ def present_company_portfolio(
             "name": company.get("name") or company_id,
             "href": f"/entities/company/{company_id}",
             "compare_href": f"/entities/company/compare?ids={company_id}",
-            "timeline_href": f"/entities/company/{company_id}#intelligence-timeline",
+            "timeline_href": f"/entities/company/{company_id}?tab=intelligence#intelligence-timeline",
         },
         "berry_ids": berry_ids,
         "berries": [berry_labels.get(b, b) for b in berry_ids],

@@ -423,14 +423,21 @@ def test_kinds_and_berries_present_reflect_only_real_rows():
 
 
 def test_company_profile_route_renders_timeline_for_real_data():
+    from lxml import html
+
     client = TestClient(app)
-    page = client.get("/entities/company/company-planasa?view=legacy")
+    redirected = client.get("/entities/company/company-planasa?view=legacy", follow_redirects=False)
+    assert redirected.status_code == 303
+    assert redirected.headers["location"] == "/entities/company/company-planasa?tab=intelligence"
+    page = client.get(redirected.headers["location"])
     assert page.status_code == 200
-    assert "Intelligence timeline" in page.text
-    assert "not a new record type" in page.text
-    assert "ASSESSMENT" in page.text
-    assert "RELATIONSHIP" in page.text or "Relationship" in page.text
-    assert 'id="intelligence-timeline"' in page.text
+    timeline = html.fromstring(page.text).get_element_by_id("intelligence-timeline")
+    assert "Intelligence timeline" in timeline.text_content()
+    assert "Sources include unreviewed material" in timeline.text_content()
+    assert "each record keeps its own type and review state" in timeline.text_content()
+    assert timeline.xpath('.//*[@data-timeline-row and @data-kind="assessment"]')
+    assert timeline.xpath('.//span[normalize-space()="RELATIONSHIP"]')
+    assert timeline.xpath('.//a[@data-open-reader and @data-item-id]')
 
 
 def test_variety_profile_route_renders_timeline_for_real_data():
@@ -457,14 +464,49 @@ def test_timeline_empty_state_for_sparse_entity_does_not_fabricate():
     assert 'id="intelligence-timeline"' in page.text
 
 
-def test_timeline_does_not_leak_pending_or_signal_candidate_content():
+def test_timeline_shows_unreviewed_sources_without_promoting_signal_candidates(monkeypatch, tmp_path):
+    from lxml import html
+    from app import main
+    from app.services.signal_candidates import persist_candidates
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(main, "INBOX_DIR", tmp_path / "inbox")
+    monkeypatch.setattr(main, "AUTHORING_MODE", True)
+    repositories = main.get_repositories(main.DATA_DIR, main.SCHEMAS_DIR)
+    repositories.entities.create(_entities()["company-x"])
+    source = _evidence(id="ev-unreviewed", status="in_review", published_date="2026-08-01",
+                       title="Source awaiting review", source_name="Recorded publisher", submitted_by="fixture",
+                       priority={dimension: {"level": "none", "rationale": ""}
+                                 for dimension in ("reading", "testing", "commercial_position", "monitoring")})
+    repositories.evidence.create(source)
+    original_source = deepcopy(repositories.evidence.get(source["id"]))
+    candidate = {
+        "id": "candidate-not-promoted", "record_type": "signal_candidate", "status": "proposed",
+        "primary_entity_id": "company-x", "entity_ids": ["company-x"],
+        "supporting_evidence_ids": [source["id"]], "signal_confidence": "low",
+        "reason": "An unapproved pattern awaiting an analyst's decision.",
+    }
+    candidate_file = persist_candidates([candidate], inbox_dir=main.INBOX_DIR)[0]
+    original_candidate = candidate_file.read_bytes()
+    typed_before = {kind: deepcopy(getattr(repositories, kind).list())
+                    for kind in ("facts", "signals", "assessments")}
     client = TestClient(app)
-    page = client.get("/entities/company/company-planasa?view=legacy")
+    page = client.get("/entities/company/company-x?tab=intelligence")
     assert page.status_code == 200
-    # No pending-review or signal-candidate vocabulary should appear inside
-    # the timeline section specifically.
-    start = page.text.index('id="intelligence-timeline"')
-    end = page.text.index("</section>", start)
-    section_html = page.text[start:end]
-    assert "in_review" not in section_html
-    assert "signal_candidate" not in section_html.lower()
+    tree = html.fromstring(page.text)
+    timeline = tree.get_element_by_id("intelligence-timeline")
+    source_link = timeline.xpath('.//a[@data-item-id="ev-unreviewed"]')[0]
+    source_row = source_link.xpath('ancestor::li[@data-timeline-row][1]')[0]
+    assert source_row.get("data-kind") == "evidence"
+    assert source_link.get("href") == "/intelligence/ev-unreviewed"
+    assert "Unreviewed" in source_row.text_content() and "in_review" in source_row.text_content()
+    assert "Human reviewed" not in source_row.text_content()
+    assert not source_row.xpath('.//*[contains(concat(" ", normalize-space(@class), " "), " v2-mark-trusted ")]')
+    assert not timeline.xpath('.//*[@data-kind="signal_candidate"]')
+    assert not timeline.xpath('.//a[contains(@href, "/signals/candidates/")]')
+    review_work = tree.get_element_by_id("company-review-work")
+    assert review_work.xpath('.//a[starts-with(@href, "/signals/candidates/candidate-not-promoted")]')
+    assert "Untrusted candidate" in review_work.text_content()
+    assert repositories.evidence.get(source["id"]) == original_source
+    assert candidate_file.read_bytes() == original_candidate
+    assert {kind: getattr(repositories, kind).list() for kind in typed_before} == typed_before

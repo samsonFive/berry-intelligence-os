@@ -31,9 +31,13 @@ def publication(record):
         return ''
 
 
-def select(records, params, *, relationships=(), tag_map=None, entities=None, page_size=24):
+def select(records, params, *, relationships=(), tag_map=None, entities=None, page_size=24, redirects=None):
+    from app.services.company_identity import canonical_ids, explicit_mapping
+    from app.services.company_identity_context import configured_redirects
+    from app.services.entity_identity import canonical_entity_id
+    redirects = explicit_mapping(entities, configured_redirects(redirects))
     params = dict(params)
-    companies = set(values(params.get('companies')))
+    companies = set(canonical_ids(values(params.get('companies')), entities=entities, redirects=redirects))
     berry, destination = params.get('berry', ''), params.get('destination', '')
     berries = set(values(berry))
     lane = params.get('lane', 'all')
@@ -52,7 +56,8 @@ def select(records, params, *, relationships=(), tag_map=None, entities=None, pa
     for rel in relationships:
         if rel.get('status') not in {'active', 'published'}:
             continue
-        a, b = rel.get('subject_id'), rel.get('object_id')
+        a, b = (canonical_entity_id(str(rel.get(field) or ''), entities=entities, redirects=redirects)
+                for field in ('subject_id', 'object_id'))
         for company, target in ((a, b), (b, a)):
             relevant_ownership = rel.get('predicate') == 'owns' and (entities or {}).get(target, {}).get('entity_type') in {'variety', 'brand', 'breeding_program', 'technology'}
             if rel.get('predicate') not in ENABLING and not relevant_ownership:
@@ -71,7 +76,7 @@ def select(records, params, *, relationships=(), tag_map=None, entities=None, pa
     for record in records.values() if isinstance(records, dict) else records:
         if record['id'] in SEED_FIXTURE_EVIDENCE_IDS or blackberry_company_noise(' '.join(str(record.get(k) or '') for k in ('title','summary','source_name'))):
             continue
-        ids, mentions = company_source_scope.links(record, subjects)
+        ids, mentions = company_source_scope.links(record, subjects, entities=entities, redirects=redirects)
         direct = companies & ids
         links = [(target, *link) for target in ids for link in connected.get(target, [])] + proofs.get(record['id'], [])
         matched = direct | {link[1] for link in links}

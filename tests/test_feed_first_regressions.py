@@ -19,7 +19,7 @@ ROUTES = (
     ("/landscapes?view=feed", "data-feed-first-landscapes"),
     ("/research-ops", "data-feed-first-ops"),
     ("/settings", "data-feed-first-settings"),
-    ("/entities/company/company-fall-creek-farm-and-nursery?view=dossier", "data-feed-first-company"),
+    ("/entities/company/company-fall-creek-farm-and-nursery?tab=intelligence", "data-company-profile"),
 )
 
 
@@ -37,6 +37,11 @@ def test_golden_path_routes_render_berry_os_shell():
             assert "/static/personal_digest.css" in page.text
             assert "/static/intelligence_workspace.css" in page.text
             assert "statement-workspace" in page.text
+        elif path.startswith("/entities/company/"):
+            assert 'class="glass-header"' in page.text
+            assert 'aria-label="Company sections"' in page.text
+            assert 'data-company-intelligence' in page.text
+            assert '/static/company_workspace.css' in page.text
         else:
             assert "Berry Intelligence OS" in page.text
             assert "data-feed-first" in page.text
@@ -93,18 +98,29 @@ def test_research_ops_health_has_no_secret_values():
     assert "catchall_api_key" not in lowered
 
 
-def test_default_company_uses_glasshouse_and_dossiers_remain_available():
+def test_default_company_and_old_dossiers_share_one_tabbed_profile():
+    from lxml import html
+
     client = TestClient(app)
-    default = client.get("/entities/company/company-fall-creek-farm-and-nursery")
+    base = "/entities/company/company-fall-creek-farm-and-nursery"
+    default = client.get(base)
+    assert default.status_code == 200
     assert "data-company-profile" in default.text
     assert "/static/company_workspace.css" in default.text
-    assert "Create 90-day report" not in default.text
-    dossier = client.get("/entities/company/company-fall-creek-farm-and-nursery?view=dossier")
-    assert "Learner context" in dossier.text
-    assert "data-feed-first-company" in dossier.text
+    assert html.fromstring(default.text).xpath('//nav[@class="company-tabs"]/a[@aria-current="page"]')[0].text_content().strip() == "Overview"
     assert 'href="/app/learn"' in default.text
-    legacy = client.get("/entities/company/company-fall-creek-farm-and-nursery?view=legacy")
-    assert "data-feed-first-company" not in legacy.text
+    for view in ("dossier", "legacy"):
+        redirected = client.get(f"{base}?view={view}&berry=blueberry", follow_redirects=False)
+        assert redirected.status_code == 303
+        assert redirected.headers["location"] == f"{base}?berry=blueberry&tab=intelligence"
+        page = client.get(redirected.headers["location"])
+        tree = html.fromstring(page.text)
+        assert page.status_code == 200 and tree.xpath('//*[@data-company-profile]')
+        assert tree.xpath('//nav[@class="company-tabs"]/a[@aria-current="page"]')[0].text_content().strip() == "Intelligence"
+        assert tree.xpath('//*[@id="company-sources"]') and tree.xpath('//*[@id="intelligence-timeline"]')
+        learning = tree.get_element_by_id("growing-profile").text_content()
+        assert "Educational context" in learning and "not a competitive score" in learning
+        assert '?view=dossier' not in page.text and '?view=legacy' not in page.text
 
 
 def test_feed_nav_restores_full_landscape_and_learner_entry_points():

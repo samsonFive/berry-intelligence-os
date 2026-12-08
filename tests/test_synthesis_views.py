@@ -494,9 +494,15 @@ def test_landscape_route_excludes_fictional_seed_data() -> None:
 def test_company_page_shows_intelligence_summary_and_portfolio() -> None:
     response = client.get("/entities/company/company-costa-group-holdings?view=legacy")
     assert response.status_code == 200
-    assert "Bottom line" in response.text
-    assert "Network / relationships" in response.text
+    assert 'id="company-analysis"' in response.text
+    assert 'id="company-relationships"' in response.text
+    from lxml import html
+    summary = html.fromstring(response.text).get_element_by_id("company-analysis")
+    assert summary.xpath('./h2')[0].text_content() == "Assessments & signals"
     assert "Treat Costa Group Holdings and Driscoll" in response.text
+    assert '?tab=varieties' in response.text
+    portfolio = client.get("/entities/company/company-costa-group-holdings?tab=varieties")
+    assert portfolio.status_code == 200 and "Detailed portfolio" in portfolio.text
 
 
 def test_company_page_relationship_direction_reads_naturally() -> None:
@@ -505,7 +511,12 @@ def test_company_page_relationship_direction_reads_naturally() -> None:
     # must render as "X owns Costa", not silently flipped or upgraded to a stronger claim.
     assert "British Columbia Investment Management Corporation" in response.text
     assert "owns" in response.text
-    assert "<strong>Costa Group Holdings Pty Ltd</strong>" in response.text
+    from lxml import html
+    profile = html.fromstring(response.text)
+    relationship = next(row.text_content() for row in profile.xpath('//*[@id="company-relationships"]//li/p')
+                        if "British Columbia Investment Management Corporation" in row.text_content())
+    assert "British Columbia Investment Management Corporation owns Costa Group Holdings Pty Ltd" in relationship
+    assert "Costa Group Holdings Pty Ltd owns British Columbia" not in relationship
 
 
 def test_variety_page_shows_trait_profile_and_claim_badges() -> None:

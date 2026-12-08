@@ -103,11 +103,17 @@ def _refresh(job):
 
 
 @serialized_write
-def reserve(inbox_dir, entities, company_id, token):
+def reserve(inbox_dir, entities, company_id, token, *, redirects=None):
     """Resolve only the public catalog, never the analyst profile overlay."""
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", token):
         raise ValueError("Reload this company before starting a report.")
-    company = directory.catalog(entities).get(company_id)
+    from app.services.company_identity import explicit_mapping
+    from app.services.company_identity_context import configured_redirects
+    from app.services.entity_identity import canonical_entity_id
+    redirects = explicit_mapping(entities, configured_redirects(redirects))
+    resolve = lambda value: canonical_entity_id(value, entities=entities, redirects=redirects)
+    company_id = resolve(company_id)
+    company = directory.catalog(entities, redirects=redirects).get(company_id)
     if not company:
         raise ValueError("Choose a company from the directory.")
     identity = {"id": company["id"], "name": str(company["name"])[:220],
@@ -116,10 +122,10 @@ def reserve(inbox_dir, entities, company_id, token):
     state = load(inbox_dir)
     for job in state["jobs"].values():
         if job["token"] == token:
-            if job["company"]["id"] != company_id:
+            if resolve(job["company"]["id"]) != company_id:
                 raise ValueError("This report request belongs to another company.")
             return deepcopy(job), False
-        if job["company"]["id"] == company_id and job["status"] not in TERMINAL:
+        if resolve(job["company"]["id"]) == company_id and job["status"] not in TERMINAL:
             return deepcopy(job), False
     if sum(j["status"] not in TERMINAL for j in state["jobs"].values()) >= 2:
         raise ValueError("Finish or stop an existing company report before starting another.")
@@ -536,6 +542,7 @@ def view(job):
     return result
 
 
-def jobs_for_company(inbox_dir, company_id):
+def jobs_for_company(inbox_dir, company_id, *, company_ids=None):
+    accepted = set(company_ids) if company_ids is not None else {company_id}
     return [view(j) for j in sorted(load(inbox_dir)["jobs"].values(), key=lambda j: (j["created_at"], j["id"]), reverse=True)
-            if j["company"]["id"] == company_id]
+            if j["company"]["id"] in accepted]

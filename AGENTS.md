@@ -17,6 +17,17 @@ Public/static export scope stays explicit and never includes private intake or
 retained-web caches. Legacy storage paths are compatibility adapters, not separate
 live datasets. See `docs/v2/UNIFIED-INFORMATION-CATALOG-2026-11-13.md`.
 
+## Company identity and primary profile (December 7, 2026)
+
+Company identity decisions use the existing explicit redirect registry and
+`company_identity` read projections. Do not infer same identity from a shared
+domain or first name match, or persist a projected account dictionary wholesale.
+Retain original source bodies, alias-keyed private records, contact/profile/location
+history and alert IDs. Distinct brands, subsidiaries and programs stay linked
+entities. The current tabbed profile is the primary company view; legacy links
+converge only after their useful content is reachable. See
+`docs/v2/COMPANY-PROFILE-CONSOLIDATION-2026-12-07.md` and the preservation contract.
+
 ## Research report standard
 
 Use the neutral, descriptive variety-profile format in `reports/README.md` and `reports/templates/variety-commercial-profile.md`. Lead with the findings, group details with headings, bullets, and comparisons, and keep methodology and repository workflow in supporting notes. Do not assume a particular client or company viewpoint. Add recommendations, decision gates, or review deadlines only when requested. Preserve individual clickable citations and clearly attributed supporting images. Finished reports are registered in `reports/library.json` and read/downloaded through the existing private Reports area; they do not create trusted intelligence records.

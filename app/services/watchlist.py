@@ -15,6 +15,7 @@ written JSON file, not a second per-object trust schema."""
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,8 @@ from app.services.analyst_state_io import atomic_json, serialized_write
 STATE_FILENAME = "watchlist_state.json"
 WATCH_TYPES = ("company", "variety", "geography", "berry", "strategic_question", "move_type")
 RECENT_LIMIT = 5
+_ENTITY_WATCH_TYPES = {"company", "variety", "geography"}
+ORGANIZATION_TYPES = {"company", "brand", "breeding_program", "retailer", "nursery", "technology_provider"}
 
 
 def state_path(inbox_dir: Path) -> Path:
@@ -52,29 +55,90 @@ def _read(inbox_dir: Path) -> list[dict[str, Any]]:
     return watches
 
 
-def _write(inbox_dir: Path, watches: list[dict[str, Any]]) -> None:
+def _write(inbox_dir: Path, watches: list[dict[str, Any]], *, event=None) -> None:
     path = state_path(inbox_dir)
     payload = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if event is not None:
+        history = payload.get("watch_change_history", [])
+        if not isinstance(history, list):
+            raise ValueError("Saved watches cannot be read. They have been left unchanged.")
+        payload["watch_change_history"] = [*history, event]
     atomic_json(path, {**payload, "watches": watches})
 
 
-def load_watches(inbox_dir: Path) -> list[dict[str, Any]]:
-    return _read(inbox_dir)
+def _identity_mapping(entities=None, redirects=None):
+    from app.services.company_identity import explicit_mapping
+    from app.services.company_identity_context import configured_redirects
+    return explicit_mapping(entities, configured_redirects(redirects))
 
 
-def is_watched(inbox_dir: Path, watch_type: str, object_id: str) -> bool:
+def _object_id(watch_type, object_id, mapping):
+    from app.services.entity_identity import canonical_entity_id
+    return canonical_entity_id(object_id, redirects=mapping) if watch_type in _ENTITY_WATCH_TYPES else object_id
+
+
+def project_watches(watches, *, entities=None, redirects=None):
+    """Canonical read view only; retain every original watch's metadata.
+
+    Existing duplicate alias watches become one displayed interest. The latest
+    genuine last-seen timestamp applies to that same identity; original rows
+    remain available in identity_records and are never rewritten on GET.
+    """
+    mapping = _identity_mapping(entities, redirects)
+    groups = {}
+    for watch in watches:
+        key = (watch["watch_type"], _object_id(watch["watch_type"], watch["object_id"], mapping))
+        groups.setdefault(key, []).append(watch)
+    result = []
+    for (kind, canonical), originals in groups.items():
+        primary = next((row for row in originals if row["object_id"] == canonical), originals[0])
+        row = deepcopy(primary)
+        row["object_id"] = canonical
+        if len(originals) > 1 or primary["object_id"] != canonical:
+            row["identity_ids"] = list(dict.fromkeys(item["object_id"] for item in originals))
+            row["identity_records"] = deepcopy(originals)
+            for field, pick in (("created_at", min), ("last_seen_at", max)):
+                stamps = []
+                for original in originals:
+                    try:
+                        stamp = datetime.fromisoformat(str(original.get(field) or ""))
+                        if stamp.tzinfo:
+                            stamps.append((stamp.timestamp(), original[field]))
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+                if stamps:
+                    row[field] = pick(stamps)[1]
+        result.append(row)
+    return result
+
+
+def load_watches(inbox_dir: Path, *, entities=None, redirects=None, raw=True) -> list[dict[str, Any]]:
+    """Raw by default for legacy alert IDs; canonical UI reads use raw=False.
+
+    Alert-generation IDs include the saved object ID. Preserve that existing
+    engine contract and saved notification decisions until separately migrated.
+    """
+    rows = _read(inbox_dir)
+    return rows if raw else project_watches(rows, entities=entities, redirects=redirects)
+
+
+def is_watched(inbox_dir: Path, watch_type: str, object_id: str, *, entities=None, redirects=None) -> bool:
+    mapping = _identity_mapping(entities, redirects)
+    object_id = _object_id(watch_type, object_id, mapping)
     return any(
-        row.get("watch_type") == watch_type and row.get("object_id") == object_id
+        row.get("watch_type") == watch_type and _object_id(watch_type, row.get("object_id"), mapping) == object_id
         for row in _read(inbox_dir)
     )
 
 
 @serialized_write
-def add_watch(inbox_dir: Path, watch_type: str, object_id: str) -> list[dict[str, Any]]:
+def add_watch(inbox_dir: Path, watch_type: str, object_id: str, *, entities=None, redirects=None) -> list[dict[str, Any]]:
     if watch_type not in WATCH_TYPES or not object_id:
         raise ValueError("unsupported watch type or missing object id")
     watches = _read(inbox_dir)
-    if any(row.get("watch_type") == watch_type and row.get("object_id") == object_id for row in watches):
+    mapping = _identity_mapping(entities, redirects)
+    object_id = _object_id(watch_type, object_id, mapping)
+    if any(row.get("watch_type") == watch_type and _object_id(watch_type, row.get("object_id"), mapping) == object_id for row in watches):
         return watches  # idempotent -- duplicate watch is a no-op, not an error
     watches.append({"watch_type": watch_type, "object_id": object_id, "created_at": _now(), "last_seen_at": None})
     _write(inbox_dir, watches)
@@ -82,37 +146,50 @@ def add_watch(inbox_dir: Path, watch_type: str, object_id: str) -> list[dict[str
 
 
 @serialized_write
-def remove_watch(inbox_dir: Path, watch_type: str, object_id: str) -> list[dict[str, Any]]:
-    watches = [
-        row for row in _read(inbox_dir)
-        if not (row.get("watch_type") == watch_type and row.get("object_id") == object_id)
-    ]
-    _write(inbox_dir, watches)
+def remove_watch(inbox_dir: Path, watch_type: str, object_id: str, *, entities=None, redirects=None) -> list[dict[str, Any]]:
+    original = _read(inbox_dir)
+    mapping = _identity_mapping(entities, redirects)
+    requested_id = object_id
+    object_id = _object_id(watch_type, object_id, mapping)
+    removed = [row for row in original
+               if row.get("watch_type") == watch_type and _object_id(watch_type, row.get("object_id"), mapping) == object_id]
+    watches = [row for row in original if row not in removed]
+    if removed:
+        _write(inbox_dir, watches, event={"action": "remove", "watch_type": watch_type, "object_id": object_id,
+                                         "requested_object_id": requested_id, "at": _now(), "removed": removed})
     return watches
 
 
 @serialized_write
-def mark_watch_seen(inbox_dir: Path, watch_type: str, object_id: str) -> list[dict[str, Any]]:
+def mark_watch_seen(inbox_dir: Path, watch_type: str, object_id: str, *, entities=None, redirects=None) -> list[dict[str, Any]]:
     """Explicit only -- called when the analyst actually opens the watched
     object's canonical page from the Watchlist, never merely because the
     Watchlist page itself rendered (mission Section 17)."""
     watches = _read(inbox_dir)
+    mapping = _identity_mapping(entities, redirects)
+    object_id = _object_id(watch_type, object_id, mapping)
     changed = False
+    seen_at = _now()
     for row in watches:
-        if row.get("watch_type") == watch_type and row.get("object_id") == object_id:
-            row["last_seen_at"] = _now()
+        if row.get("watch_type") == watch_type and _object_id(watch_type, row.get("object_id"), mapping) == object_id:
+            row["last_seen_at"] = seen_at
             changed = True
     if changed:
         _write(inbox_dir, watches)
     return watches
 
 
-def _linked_by_entity_ids(records: list[dict[str, Any]], object_id: str) -> list[dict[str, Any]]:
+def _linked_by_entity_ids(records: list[dict[str, Any]], object_id: str, *, mapping=None) -> list[dict[str, Any]]:
+    if mapping:
+        from app.services.company_source_scope import links
+        # Retain this workspace's existing direct entity_ids scope. Resolving
+        # aliases must not add title recall or another association field.
+        return [row for row in records if object_id in links({**row, "company_ids": []}, [], redirects=mapping)[0]]
     return [r for r in records if object_id in (r.get("entity_ids") or [])]
 
 
-def _company_or_variety_evidence(published_evidence: list[dict[str, Any]], object_id: str) -> list[dict[str, Any]]:
-    return _linked_by_entity_ids(published_evidence, object_id)
+def _company_or_variety_evidence(published_evidence: list[dict[str, Any]], object_id: str, *, mapping=None) -> list[dict[str, Any]]:
+    return _linked_by_entity_ids(published_evidence, object_id, mapping=mapping)
 
 
 def _geography_evidence(published_evidence: list[dict[str, Any]], object_id: str) -> list[dict[str, Any]]:
@@ -159,6 +236,7 @@ def _company_monitoring_health(
     *,
     sources: list[dict[str, Any]],
     inbox_dir: Path | None,
+    mapping=None,
 ) -> dict[str, Any] | None:
     """Only surfaced when a real, existing direct Source link exists
     (Source.linked_competitor_ids) -- never inferred for a Company with no
@@ -168,7 +246,7 @@ def _company_monitoring_health(
     linked_source_ids = {
         str(s.get("id") or "")
         for s in sources
-        if object_id in (s.get("linked_competitor_ids") or [])
+        if any(_object_id("company", key, mapping or {}) == object_id for key in s.get("linked_competitor_ids") or [])
     }
     if not linked_source_ids:
         return None
@@ -191,6 +269,7 @@ def present_watch(
     sources: list[dict[str, Any]],
     berry_labels: dict[str, str],
     inbox_dir: Path | None = None,
+    redirects=None,
 ) -> dict[str, Any] | None:
     """One bounded, body-free watch card. Returns None when the watched
     object no longer resolves (deleted/renamed id) rather than raising --
@@ -198,6 +277,8 @@ def present_watch(
     error that should break the whole Watchlist page."""
     watch_type = str(watch.get("watch_type") or "")
     object_id = str(watch.get("object_id") or "")
+    mapping = _identity_mapping(entities, redirects)
+    object_id = _object_id(watch_type, object_id, mapping)
     last_seen_at = watch.get("last_seen_at")
 
     if watch_type == "strategic_question":
@@ -290,21 +371,21 @@ def present_watch(
         }
 
     entity = entities.get(object_id)
-    if not entity or entity.get("entity_type") != watch_type:
+    if not entity or not (entity.get("entity_type") in ORGANIZATION_TYPES if watch_type == "company" else entity.get("entity_type") == watch_type):
         return None
     if watch_type == "geography":
         linked_evidence = _geography_evidence(published_evidence, object_id)
     else:
-        linked_evidence = _company_or_variety_evidence(published_evidence, object_id)
-    linked_signals = _linked_by_entity_ids(signals, object_id)
-    linked_assessments = _linked_by_entity_ids(assessments, object_id)
+        linked_evidence = _company_or_variety_evidence(published_evidence, object_id, mapping=mapping)
+    linked_signals = _linked_by_entity_ids(signals, object_id, mapping=mapping)
+    linked_assessments = _linked_by_entity_ids(assessments, object_id, mapping=mapping)
     dates = [str(r.get("published_date") or "") for r in linked_evidence if r.get("published_date")]
     berry_ids = [str(b) for b in (entity.get("berry_ids") or []) if b]
 
     if watch_type == "company":
-        href = f"/entities/company/{object_id}"
+        href = f"/entities/{entity['entity_type']}/{object_id}"
         open_href = f"/watches/open?watch_type=company&object_id={object_id}"
-        monitoring = _company_monitoring_health(object_id, sources=sources, inbox_dir=inbox_dir)
+        monitoring = _company_monitoring_health(object_id, sources=sources, inbox_dir=inbox_dir, mapping=mapping)
     elif watch_type == "variety":
         href = f"/entities/variety/{object_id}"
         open_href = f"/watches/open?watch_type=variety&object_id={object_id}"
@@ -353,13 +434,15 @@ def watchlist_index(
     watch_type_filter: str = "",
     has_new_only: bool = False,
     sort: str = "new_first",
+    redirects=None,
 ) -> list[dict[str, Any]]:
     """The Watchlist workspace's own row set -- default sort favors watches
     with genuinely new intelligence, then most recent activity, never a
     hidden relevance score. Alphabetical is available as an explicit
     alternative (mission Section 16)."""
     cards = []
-    for watch in load_watches(inbox_dir):
+    mapping = _identity_mapping(entities, redirects)
+    for watch in load_watches(inbox_dir, entities=entities, redirects=mapping, raw=False):
         if watch_type_filter and watch.get("watch_type") != watch_type_filter:
             continue
         card = present_watch(
@@ -373,6 +456,7 @@ def watchlist_index(
             sources=sources,
             berry_labels=berry_labels,
             inbox_dir=inbox_dir,
+            redirects=mapping,
         )
         if card is None:
             continue

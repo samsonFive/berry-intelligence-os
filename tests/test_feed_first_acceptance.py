@@ -141,18 +141,25 @@ def test_p0_reader_keyboard_help_and_research_ops_are_not_home():
     assert "CatchAll" in ops.text
 
 
-def test_p1_feed_first_company_profile_is_berry_os():
-    page = TestClient(app).get("/entities/company/company-fall-creek-farm-and-nursery?view=dossier")
-    assert page.status_code == 200
-    assert "data-feed-first-company" in page.text
-    assert "Living entity dossier" in page.text
-    assert "Only in-reader confirmation enters this dossier" in page.text
-    assert "Create 90-day report" not in page.text
-    explicit = TestClient(app).get("/entities/company/company-fall-creek-farm-and-nursery?view=dossier")
-    assert "data-feed-first-company" in explicit.text
-    legacy = TestClient(app).get("/entities/company/company-fall-creek-farm-and-nursery?view=legacy")
-    assert legacy.status_code == 200
-    assert "data-feed-first-company" not in legacy.text
+def test_p1_company_profile_generations_converge_on_canonical_intelligence():
+    client = TestClient(app)
+    canonical = "/entities/company/company-fall-creek-farm-and-nursery?tab=intelligence"
+    current = client.get(canonical)
+    assert current.status_code == 200
+    assert "data-company-profile" in current.text
+    assert 'aria-label="Company sections"' in current.text
+    assert "data-company-intelligence" in current.text
+    assert 'id="intelligence-timeline"' in current.text
+    assert 'id="company-sources"' in current.text
+    assert "Review status belongs to each record" in current.text
+    for view in ("dossier", "legacy"):
+        redirected = client.get(canonical.split("?", 1)[0] + f"?view={view}", follow_redirects=False)
+        assert redirected.status_code == 303
+        assert redirected.headers["location"] == canonical
+        followed = client.get(redirected.headers["location"])
+        assert followed.status_code == 200 and followed.url == current.url
+        assert "data-company-intelligence" in followed.text
+    assert '?view=legacy' not in current.text and '?view=dossier' not in current.text
 
 
 def test_p1_people_saved_landscapes_and_reader_help_are_in_the_shell():
@@ -465,14 +472,21 @@ def test_p1_watch_coverage_and_ops_health_are_inspectable():
 
 
 def test_p1_entity_click_opens_profile_with_coverage_and_statements():
-    page = TestClient(app).get("/entities/company/company-fall-creek-farm-and-nursery?view=dossier")
+    from lxml import html
+
+    client = TestClient(app)
+    page = client.get("/entities/company/company-fall-creek-farm-and-nursery?view=dossier")
     assert page.status_code == 200
-    assert "data-feed-first-company" in page.text
-    assert "data-feed-first-entity" in page.text
-    assert "Living entity dossier" in page.text
-    assert "Watchpoints" in page.text
-    assert 'href="/today?entity=' in page.text
-    today = TestClient(app).get("/today?view=legacy")
+    assert str(page.url).endswith("/entities/company/company-fall-creek-farm-and-nursery?tab=intelligence")
+    tree = html.fromstring(page.text)
+    assert tree.xpath('//*[@data-company-profile and @data-entity-id="company-fall-creek-farm-and-nursery"]')
+    assert tree.xpath('//nav[@class="company-tabs"]/a[@aria-current="page"]')[0].text_content().strip() == "Intelligence"
+    assert tree.xpath('//*[@id="company-sources"]') and tree.xpath('//*[@id="company-facts"]')
+    research = tree.get_element_by_id("company-research-detail")
+    assert "Research detail, questions & reviewed statements" in research.text_content()
+    assert research.xpath('.//*[@data-question-id]')
+    assert tree.xpath('//a[@href="/today?company=company-fall-creek-farm-and-nursery"]')
+    today = client.get("/today?view=legacy")
     assert "data-feed-first-today" in today.text
 
 

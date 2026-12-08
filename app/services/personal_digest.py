@@ -175,7 +175,12 @@ def inclusion(record: dict[str, Any], state: dict[str, Any], reading: dict[str, 
 
 def digest_model(*, records: dict[str, dict[str, Any]], entities: dict[str, dict[str, Any]],
                  state: dict[str, Any], reading: dict[str, Any], params: dict[str, str],
-                 today: date | None = None, paginate: bool = True) -> dict[str, Any]:
+                 today: date | None = None, paginate: bool = True, redirects=None) -> dict[str, Any]:
+    from app.services.company_identity import project_state
+    from app.services.company_identity_context import presentation_context
+    context = presentation_context(entities, state, redirects)
+    redirects = context["redirects"]
+    state = project_state(state, entities=entities, redirects=redirects)
     today = today or date.today()
     filters = {key: str(params.get(key) or "") for key in ("q", "status", "origin", "berry", "country", "window", "start", "end", "priority", "tier", "favorites", "list")}
     from app.services.company_directory import matches_marks, TIERS
@@ -200,7 +205,7 @@ def digest_model(*, records: dict[str, dict[str, Any]], entities: dict[str, dict
     berries = set(filter(None, filters["berry"].split(",")))
     countries = set(filter(None, filters["country"].split(",")))
     universe = dict(records)
-    subjects = company_source_scope.candidates(entities, state, filters, subscribed=True)
+    subjects = company_source_scope.candidates(entities, state, filters, subscribed=True, redirects=redirects)
     source_links = {}
     # Keep the personal marks visible even if a source cache has been removed.
     for item_id in set(state.get("decisions", {})) | set(reading.get("reading", {})):
@@ -208,14 +213,14 @@ def digest_model(*, records: dict[str, dict[str, Any]], entities: dict[str, dict
             universe[item_id] = {"id": item_id, "title": "Source no longer available", "missing_source": True}
     all_cards = []
     for item_id, record in universe.items():
-        linked, mentions = company_source_scope.links(record, subjects)
+        linked, mentions = company_source_scope.links(record, subjects, entities=entities, redirects=redirects)
         origins = inclusion(record, state, reading, linked_companies=linked)
         if not origins:
             continue
         source_links[item_id] = linked
         preview = {key: value for key, value in record.items() if key not in {"article", "transcript", "transcript_excerpt", "images", "reader_capture"}}
         preview["article"] = {"image_url": feed_first.safe_image_url(record)}
-        card = feed_first.present_item(preview, entities_by_id=entities, state=state, filters=feed_first.parse_filters({}))
+        card = feed_first.present_item(preview, entities_by_id=entities, state=state, filters=feed_first.parse_filters({}), redirects=redirects, identity_context=context)
         entry = (reading.get("reading") or {}).get(item_id) or {}
         # The old feed's read flag means opened, not consumption completed.
         # Preserve that flag without turning an opened saved story into done.
